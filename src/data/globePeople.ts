@@ -15,7 +15,7 @@ import type { GlobeTestimonial } from "@/components/ui/testimonial-globe";
 const portrait = (id: string) =>
   `https://images.unsplash.com/${id}?auto=format&fit=crop&w=240&h=240&q=80`;
 
-const raunakPhoto = `${import.meta.env.BASE_URL}profile.png`;
+const raunakPhoto = "/members/raunak.jpg";
 
 export const globePeople: GlobeTestimonial[] = [
   {

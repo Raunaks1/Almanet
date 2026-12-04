@@ -4,6 +4,7 @@ import * as React from "react";
 import { flushSync } from "react-dom";
 import createGlobe from "cobe";
 import type { Globe } from "cobe";
+import { normaliseRootMargin } from '../../lib/utils';
 
 type Vec3 = [number, number, number];
 type GlState = "pending" | "ready" | "unavailable";
@@ -756,7 +757,7 @@ export function TestimonialGlobe({
   }, [measureAnchor, wide, diameter]);
 
   // Pause off-screen, in background tabs, and for reduced motion.
-  React.useEffect(() => {
+React.useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     const s = live.current;
@@ -767,7 +768,9 @@ export function TestimonialGlobe({
       kickRef.current();
     };
     const sync = () => {
-      setVisible(s.onScreen && !document.hidden);
+      // Only keep globe spinning when on-screen AND tab visible;
+      // this prevents main-thread jank when the user scrolls away or switches tab.
+      setVisible(s.onScreen && !document.hidden && !s.reduced);
       kickRef.current();
     };
     let observer: IntersectionObserver | null = null;
@@ -776,7 +779,7 @@ export function TestimonialGlobe({
         const entry = entries[entries.length - 1];
         s.onScreen = entry?.isIntersecting ?? true;
         sync();
-      });
+      }, { rootMargin: normaliseRootMargin('0px 0px -50% 0px') });
     } catch {
       // IntersectionObserver not supported — default to on-screen.
       s.onScreen = true;

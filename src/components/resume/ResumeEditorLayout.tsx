@@ -27,6 +27,8 @@ interface ResumeEditorLayoutProps {
   issues: ATSIssue[];
   activeIssueId: string | null;
   missingKeywords: string[];
+  /** Job description from the Optimise analysis — AI rewrite context. */
+  jobDescription?: string;
   onIssueClick: (issueId: string) => void;
   isMobile: boolean;
   resumeName: string;
@@ -59,6 +61,7 @@ export const ResumeEditorLayout: React.FC<ResumeEditorLayoutProps> = ({
   issues,
   activeIssueId,
   missingKeywords,
+  jobDescription,
   onIssueClick,
   isMobile,
   resumeName,
@@ -147,6 +150,7 @@ export const ResumeEditorLayout: React.FC<ResumeEditorLayoutProps> = ({
             issues={issues}
             activeIssueId={activeIssueId}
             missingKeywords={missingKeywords}
+            jobDescription={jobDescription}
             onIssueClick={onIssueClick}
             parseConfidence={parseConfidence}
             parseWarnings={parseWarnings}

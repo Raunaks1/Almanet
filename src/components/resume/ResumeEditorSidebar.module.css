@@ -627,3 +627,160 @@ select.input {
   outline: 3px solid var(--ring-color);
   outline-offset: 2px;
 }
+
+/* ── Job Match Box (from analyzeResume) ── */
+.jobMatchBox {
+  padding: 12px;
+  border-radius: var(--radius-2);
+  border: 1px solid var(--glass-border);
+  background: rgba(0 113 227 / 0.1);
+  margin-top: 10px;
+}
+
+.jobMatchTitle {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 6px 0;
+}
+
+.jobMatchScore {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.jobMatchScore span {
+  font: var(--type-footnote);
+  color: var(--text);
+}
+
+.jobMatchScore .label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.jobMatchProgress {
+  width: 100%;
+  height: 4px;
+  background: var(--surface-2);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+
+.jobMatchProgress .barGood,
+.jobMatchProgress .barFair,
+.jobMatchProgress .barPoor {
+  height: 100%;
+  border-radius: var(--radius-pill);
+}
+
+.jobMatchProgress .barGood {
+  background: var(--success);
+}
+
+.jobMatchProgress .barFair {
+  background: var(--warning);
+}
+
+.jobMatchProgress .barPoor {
+  background: var(--danger);
+}
+
+.jobMatchNote {
+  font: var(--type-caption);
+  color: var(--text-2);
+  margin-bottom: 8px;
+}
+
+.missingKeywordsLabel {
+  font: var(--type-caption);
+  color: var(--text-2);
+  margin: 6px 0 4px 0;
+}
+
+.missingKeywordsList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.missingKeywordItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+  font: var(type-caption);
+  color: var(--text);
+}
+
+/* ── AI rewrite actions ── */
+.aiRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.aiBtnWrap {
+  position: relative;
+  display: inline-flex;
+  isolation: isolate;
+  border-radius: var(--radius-pill);
+}
+
+/* Soft pulsing halo while a rewrite is in flight. Only opacity and transform
+   animate, so it stays on the compositor. */
+.aiBtnWrap::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--accent);
+  filter: blur(9px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.aiBtnBusy::before {
+  animation: aiGlow 1.8s ease-in-out infinite;
+}
+
+.aiNote {
+  flex: 1 1 100%;
+  margin: 0;
+  font: var(--type-caption);
+  color: var(--text-2);
+  line-height: 1.4;
+}
+
+@keyframes aiGlow {
+  0%,
+  100% {
+    opacity: 0.12;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aiBtnBusy::before {
+    animation: none;
+    opacity: 0.25;
+  }
+}
+
