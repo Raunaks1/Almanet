@@ -13,7 +13,6 @@ Almanet: alumni network SPA (React 19 + TypeScript + Vite), deployed to GitHub P
 
 - Use the `apple-design` skill for all UI work.
 - After every task run `npm run lint` and `npm run build`, fix all errors, then summarize the files changed.
-- Never run `git commit`, `git push`, or `npm run deploy`. I review and commit myself.
 - Do one prompt's scope at a time. Don't redesign pages that weren't asked for.
 - If a UI change would require changing data, auth, or routing logic, stop and tell me instead of doing it.
 
