@@ -6,6 +6,7 @@ import {
   Edit2,
   FileText,
   IndianRupee,
+  Info,
   MapPin,
   Plus,
   Search,
@@ -18,6 +19,7 @@ import { PageHeader } from '../components/shell/PageHeader';
 import { ResumePanel } from '../components/jobs/ResumePanel';
 import { OptimiseModal } from '../components/resume/OptimiseModal';
 import { analyzeResume, buildAnalysisJob, labelForScore, type AnalysisJob } from '../lib/resume/analyzeResume';
+import { ATSScoreBreakdown } from '../components/resume/ATSScoreBreakdown';
 import { useResumes } from '../lib/resume/useResumes';
 import { listStagger } from '../lib/motion';
 import { SAVED_JOBS_STORAGE_KEY } from '../data/jobBoardSeed';
@@ -31,6 +33,7 @@ import {
   useToast,
 } from '../components/ui';
 import { ExploreOtherSites } from '../components/jobs/ExploreOtherSites';
+import { CompanyLogo } from '../components/jobs/CompanyLogo';
 import styles from './Jobs.module.css';
 import { cx } from '../components/ui/internal';
 
@@ -482,9 +485,7 @@ const Jobs: React.FC = () => {
                 {/* Left: Job Overview */}
                 <div className={styles.leftHalf}>
                   <div className={styles.companyHeader}>
-                    <div className={styles.monogram} aria-hidden="true">
-                      {(job.company || '?').charAt(0).toUpperCase()}
-                    </div>
+                    <CompanyLogo company={job.company} size={48} />
                     <div className={styles.jobInfo}>
                       <h3 className={styles.jobTitle}>{job.title}</h3>
                       <p className={styles.jobCompany}>{job.company}</p>
@@ -632,6 +633,21 @@ const Jobs: React.FC = () => {
                           </svg>
                           <span className={styles.matchLabel}>{labelForScore(analysis.score)}</span>
                           <span className={styles.atsNote}>ATS match (estimate)</span>
+                          
+                          {/* ATS Score Breakdown Toggle */}
+                          <ATSScoreBreakdown
+                            analysis={analysis}
+                            trigger={(
+                              <button
+                                type="button"
+                                className={styles.breakdownTrigger}
+                                aria-label={`ATS breakdown for ${job.title}`}
+                              >
+                                <Info size={13} strokeWidth={1.75} aria-hidden="true" />
+                                <span>What's this?</span>
+                              </button>
+                            )}
+                          />
                         </div>
                       </>
                     ) : (
@@ -663,6 +679,13 @@ const Jobs: React.FC = () => {
         </motion.div>
       </ErrorBoundary>
       )}
+
+      <p className={styles.logoAttribution}>
+        Company logos provided by{' '}
+        <a href="https://logo.dev" target="_blank" rel="noopener noreferrer">
+          Logo.dev
+        </a>
+      </p>
 
       <NewJobModal
         isOpen={isNewJobModalOpen}

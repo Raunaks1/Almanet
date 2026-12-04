@@ -41,6 +41,23 @@ The following feature is authorized for implementation as a separate phase:
 
 **Known issues to report, not fix (during UI phase):** the hardcoded admin passphrase in `Auth.tsx`, ungated `/admin`, `user_metadata` fallbacks in `useAuth`, the ID document that is never uploaded, mock Apply/Register/replies. If you touch a file containing one of these, leave it as is and mention it in your summary.
 
+## Local AI Lab (dev only)
+
+`/ai-lab` is a development-only playground for the **FreeLLMAPI** router (a self-hosted
+OpenAI-compatible gateway over free model tiers). It is registered in `App.tsx` behind
+`import.meta.env.DEV` — like `/ui-kit` — so the route and its page are constant-folded
+away by the production build.
+
+- **Key lives server-side.** `vite.config.ts` proxies `/llm/*` to the router
+  (`FREELLMAPI_URL`, default `http://127.0.0.1:31415`) and attaches
+  `FREELLMAPI_KEY` from `.env`. The variable is **not** `VITE_`-prefixed on purpose —
+  a `VITE_` variable would be inlined into the public GitHub Pages bundle and leak the key.
+- **Do not ship AI to the deployed app** without a backend. The deployed bundle has no
+  proxy, so `/llm` calls cannot work for visitors. Wiring AI into a user-facing feature
+  needs a Supabase Edge Function (or similar) holding the key as a secret.
+- Free tiers are slow and flaky (daily caps reset at UTC midnight, no SLA). The shipped
+  resume/ATS scoring stays rule-based and deterministic; the router is for exploration.
+
 ## Gotchas
 
 - **Supabase backend is required.** Credentials come from `.env` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`; gitignored, no `.env.example`). Without them `src/lib/supabase.ts` falls back to placeholder strings — the app renders fine but all data/features silently fail. Copy the project's `.env` before testing anything data-related.

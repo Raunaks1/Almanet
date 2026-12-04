@@ -39,6 +39,7 @@ function RouteTitle() {
     else if (pathname === '/events') page = 'Events';
     else if (pathname === '/chat' || pathname.startsWith('/chat/')) page = 'Messages';
     else if (pathname === '/admin') page = 'Admin';
+    else if (pathname === '/ai-lab') page = 'AI Lab';
     document.title = page ? `${page} · ${base}` : base;
   }, [pathname]);
   return null;
@@ -55,6 +56,24 @@ if (import.meta.env.DEV) {
       element={
         <Suspense fallback={null}>
           <UiKit />
+        </Suspense>
+      }
+    />
+  );
+}
+
+// Dev-only playground for the local FreeLLMAPI router. Like the UI kit, the
+// block — dynamic import included — is constant-folded away by the
+// production build, so the deployed app never carries it.
+let AiLabRoute: React.ReactElement | null = null;
+if (import.meta.env.DEV) {
+  const AiLab = lazy(() => import('./pages/AiLab'));
+  AiLabRoute = (
+    <Route
+      path="/ai-lab"
+      element={
+        <Suspense fallback={null}>
+          <AiLab />
         </Suspense>
       }
     />
@@ -103,6 +122,9 @@ function App() {
 
               {/* Dev-only UI kit gallery */}
               {UiKitRoute}
+
+              {/* Dev-only AI Lab — local FreeLLMAPI playground */}
+              {AiLabRoute}
 
               {/* TEMP shell previews — removed before final build */}
               <Route

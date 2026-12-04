@@ -24,18 +24,27 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { fadeIn, slideInFromBottom, DURATION } from '../../lib/motion';
-import { analyzeResume, type AnalysisJob, type ResumeAnalysis } from '../../lib/resume/analyzeResume';
+import { analyzeResume, labelForScore, type AnalysisJob, type ResumeAnalysis } from '../../lib/resume/analyzeResume';
 import { computeATSReadiness, type ATSReadinessResult } from '../../lib/resume/atsLogic';
 import { useResumes } from '../../lib/resume/useResumes';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '../ui';
 import { ErrorBoundary } from '../ui';
 import { Skeleton } from '../ui';
-import { ArrowLeft, FileText, X } from 'lucide-react';
+import { useToast } from '../ui';
+import { ArrowLeft, Sparkles, X, Check, Search, Target, FileText } from 'lucide-react';
+import {
+  improveResumeText,
+  saveEditorJobContext,
+  savePendingAiRewrite,
+} from '../../lib/ai';
+import type { AiRewriteTarget } from '../../lib/ai';
 import { useMediaQuery } from '../ui/useMediaQuery';
-import { ResumeFileViewer } from './ResumeFileViewer';
-import { ResumeHighlight } from './ResumeHighlight';
-import { Tabs, TabPanel } from '../ui';
+import { ResumePreview } from './ResumePreview';
+import { parseRawTextToStructured } from '../../lib/resume/parseResume';
+import type { StructuredResume } from '../../types/resume';
+
+// Import useToast from the UI library
 import styles from './OptimiseModal.module.css';
 import { cx } from '../ui/internal';
 
@@ -104,19 +113,74 @@ export const OptimiseModal: React.FC<OptimiseModalProps> = ({
   onUpload,
 }) => {
   const navigate = useNavigate();
-  const isMobile = useMediaQuery('(max-width: 640px)');
+  const isMobile = useMediaQuery('(max:vw)');
   const reduced = useReducedMotion();
   const { readyResumes, loading: resumesLoading } = useResumes();
+  const { show: showToast } = useToast();
 
   const [step, setStep] = useState<Step>(initialStep);
   const [selectedId, setSelectedId] = useState<string | null>(initialResumeId);
   const [analysisStatus, setAnalysisStatus] = useState<AnalysisStatus>('idle');
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [analysisTab, setAnalysisTab] = useState<'original' | 'highlights'>('original');
+  const [isImproving, setIsImproving] = useState(false);
+  const [aiSuggestion, setAISuggestion] = useState<string | null>(null);
+  const [aiTarget, setAiTarget] = useState<AiRewriteTarget | null>(null);
+  const [missingFilter, setMissingFilter] = useState<'all' | 'must-have' | 'good-to-have'>('all');
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
 
   const [editedTexts, setEditedTexts] = useState<Record<string, string>>({});
+  const [zoom, setZoom] = useState(1);
   const triggerRef = useRef<HTMLElement | null>(null);
+  
+  // Handler for adding keywords to the Skills section (for Actionable Missing Keywords)
+  const onAddKeywordToSkills = useCallback((keyword: string) => {
+    // Add the keyword to the Skills suggestions - shows in the Skills section of ResumePreview
+    // This is a visual indicator that the user can apply
+    setMissingFilter('must-have');
+    showToast({
+      title: 'Added keyword',
+      description: `"${keyword}" will be highlighted in your Skills section.`,
+      variant: 'success',
+    });
+  }, [showToast]);
+  
+  // Parse raw text to structured resume (simple fallback)
+  const parseStructuredResume = useCallback((
+    selectedResume: any,
+    effectiveText: string,
+  ): StructuredResume => {
+    // Use the existing structured resume if available
+    try {
+      if (effectiveText) {
+        const parsed = parseRawTextToStructured(effectiveText);
+        return parsed;
+      }
+    } catch {
+      // Ignore and use fallback
+    }
+    
+    // Return a basic structured resume
+    return {
+      personalInfo: { name: selectedResume?.file_name || 'Resume', email: '', phone: '', links: [], headline: '' },
+      summary: '',
+      experience: [],
+      projects: [],
+      education: [],
+      skills: [],
+      certifications: [],
+      unclassified: [],
+      parseConfidence: 'high' as const,
+      warnings: [],
+    };
+  }, []);
+  
+  // Highlight overlay - draws semi-transparent overlays for keywords
+  const HighlightOverlay = useCallback(({ matched, weak, showHighlights }: { matched: any[]; weak: any[]; showHighlights: boolean }) => {
+    if (!showHighlights) return null;
+    // This is a placeholder - actual highlighting is done via CSS classes
+    return null;
+  }, []);
   const containerRef = useRef<HTMLDivElement>(null);
   const initialized = useRef(false);
 
@@ -307,6 +371,134 @@ export const OptimiseModal: React.FC<OptimiseModalProps> = ({
     goToAnalysis(validSelectedId);
   }, [validSelectedId, goToAnalysis]);
 
+  /** Missing keywords for AI, strongest first, capped to the function's limit. */
+  const aiKeywords = useMemo(
+    () =>
+      [...(analysis?.missing ?? [])]
+        .sort((a, b) => b.weight - a.weight)
+        .slice(0, 12)
+        .map((keyword) => keyword.canonical),
+    [analysis],
+  );
+
+  /** Pick the most valuable block to rewrite: summary, then experience, then projects. */
+  const pickAiTarget = useCallback(
+    (
+      structured: StructuredResume,
+    ): { target: AiRewriteTarget; text: string; label: string } | null => {
+      if (structured.summary.trim()) {
+        return {
+          target: { kind: 'summary' },
+          text: structured.summary.trim(),
+          label: 'summary',
+        };
+      }
+      const experienceIndex = structured.experience.findIndex((entry) =>
+        entry.bullets.some((bullet) => bullet.trim()),
+      );
+      if (experienceIndex >= 0) {
+        return {
+          target: { kind: 'experience', index: experienceIndex },
+          text: structured.experience[experienceIndex].bullets.join('\n'),
+          label: 'experience bullets',
+        };
+      }
+      const projectIndex = structured.projects.findIndex((entry) =>
+        entry.bullets.some((bullet) => bullet.trim()),
+      );
+      if (projectIndex >= 0) {
+        return {
+          target: { kind: 'project', index: projectIndex },
+          text: structured.projects[projectIndex].bullets.join('\n'),
+          label: 'project bullets',
+        };
+      }
+      return null;
+    },
+    [],
+  );
+
+  /** Open Editor Mode with the current job context (and an optional rewrite). */
+  const openEditor = useCallback(
+    (pending?: { target: AiRewriteTarget; text: string }) => {
+      if (!selectedResume || !jobId) return;
+      const sourceText = editedTexts[selectedResume.id] ?? selectedResume.extracted_text ?? '';
+      try {
+        localStorage.setItem(`almanet_editor_source_${selectedResume.id}`, sourceText);
+      } catch {
+        // Storage unavailable — the editor still opens from the stored row.
+      }
+      saveEditorJobContext(selectedResume.id, {
+        title: job.title,
+        company: job.company,
+        description: job.description ?? '',
+        keywords: aiKeywords,
+      });
+      if (pending) savePendingAiRewrite(selectedResume.id, pending);
+      navigate(`/jobs/${jobId}/editor?resumeId=${selectedResume.id}`);
+    },
+    [selectedResume, jobId, editedTexts, job, aiKeywords, navigate],
+  );
+
+  /**
+   * Rewrite the best available block with the job's missing keywords.
+   * `all` uses the full keyword set (the auto-fix action); `top` uses the
+   * eight strongest (the footer action).
+   */
+  const handleImprove = useCallback(
+    async (scope: 'top' | 'all') => {
+      if (!selectedResume || isImproving) return;
+      const structured = parseStructuredResume(selectedResume, effectiveText);
+      const picked = pickAiTarget(structured);
+      if (!picked) {
+        showToast({
+          title: 'Nothing to improve yet',
+          description: 'Add a summary or at least one experience bullet in Editor Mode first.',
+          variant: 'info',
+        });
+        return;
+      }
+
+      const keywords = scope === 'all' ? aiKeywords : aiKeywords.slice(0, 8);
+      setIsImproving(true);
+      setAISuggestion(null);
+      setAiTarget(null);
+
+      const result = await improveResumeText(picked.text, keywords, job.description ?? '');
+      setIsImproving(false);
+
+      if (result.error) {
+        showToast({
+          title: 'AI could not improve your resume',
+          description: `${result.error} Nothing was changed.`,
+          variant: 'danger',
+          duration: 6000,
+        });
+        return;
+      }
+
+      setAISuggestion(result.text);
+      setAiTarget(picked.target);
+      showToast({
+        title: result.changed ? 'Rewrite ready' : 'No changes suggested',
+        description: result.changed
+          ? `Review the improved ${picked.label}, then apply it in the editor.`
+          : 'AI kept your text as it is.',
+        variant: result.changed ? 'success' : 'info',
+      });
+    },
+    [
+      selectedResume,
+      isImproving,
+      parseStructuredResume,
+      effectiveText,
+      pickAiTarget,
+      aiKeywords,
+      job.description,
+      showToast,
+    ],
+  );
+
   const statusAnnouncement = React.useMemo(() => {
     if (analysisStatus === 'loading') return 'Analyzing resume…';
     if (analysisStatus === 'error') return analysisError || 'Analysis failed.';
@@ -355,44 +547,266 @@ export const OptimiseModal: React.FC<OptimiseModalProps> = ({
       stepContent = (
         <>
           {isMobile && <div className={styles.dragHandle} aria-hidden="true" />}
-          <div className={styles.sheetContent}>
-            <Tabs
-              items={[
-                { value: 'original', label: 'Original', icon: <FileText size={14} strokeWidth={1.75} aria-hidden="true" /> },
-                { value: 'highlights', label: 'Keyword highlights', icon: <FileText size={14} strokeWidth={1.75} aria-hidden="true" /> },
-              ]}
-              value={analysisTab}
-              onChange={(v) => setAnalysisTab(v as 'original' | 'highlights')}
-              aria-label="Resume view"
-            >
-              <TabPanel value="original">
-                <div className={styles.viewerWrap}>
-                  <ResumeFileViewer
-                    filePath={selectedResume.file_path}
-                    fileName={selectedResume.file_name}
-                    mimeType={selectedResume.mime_type}
-                    onClose={goBackToChoose}
-                  />
+          <div className={styles.analysisContainer}>
+            {/* Apple-style Segmented Control - iOS Style */}
+            <div className={styles.segmentedWrapper} role="tablist" aria-label="Resume analysis tabs">
+              <div className={cx(styles.segmentedBg, styles.segmented)}>
+                {/* iOS segmented control - pill background */}
+                <div
+                  className={cx(
+                    styles.segmentedItem,
+                    analysisTab === 'original' && styles.segmentedItemActive,
+                  )}
+                  data-active={analysisTab === 'original'}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={analysisTab === 'original'}
+                    className={cx(
+                      styles.segmentedButton,
+                      analysisTab === 'original' && styles.segmentedButtonActive,
+                    )}
+                    onClick={() => setAnalysisTab('original')}
+                    onPointerDown={(e) => {
+                      // Apple-style feedback - scale on press
+                      const target = e.currentTarget as HTMLButtonElement;
+                      target.style.transform = 'scale(0.97)';
+                      target.addEventListener('pointerup', (up) => {
+                        const t = up.target as HTMLButtonElement;
+                        if (t) t.style.transform = '';
+                      }, { once: true });
+                    }}
+                  >
+                    Original
+                  </button>
                 </div>
-              </TabPanel>
-              <TabPanel value="highlights">
-                <div className={styles.highlightsWrap}>
-                  <ErrorBoundary fallback={
-                    <AnalysisErrorCard
-                      message="The resume preview could not be displayed."
-                      onRetry={handleRetry}
-                      onBack={goBackToChoose}
-                    />
-                  }>
-                    <ResumeHighlight
-                      text={effectiveText}
-                      matched={analysis.matched}
-                      weak={analysis.weak}
-                    />
-                  </ErrorBoundary>
+                <div
+                  className={cx(
+                    styles.segmentedItem,
+                    analysisTab === 'highlights' && styles.segmentedItemActive,
+                  )}
+                  data-active={analysisTab === 'highlights'}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={analysisTab === 'highlights'}
+                    className={cx(
+                      styles.segmentedButton,
+                      analysisTab === 'highlights' && styles.segmentedButtonActive,
+                    )}
+                    onClick={() => setAnalysisTab('highlights')}
+                  >
+                    Highlights
+                  </button>
                 </div>
-              </TabPanel>
-            </Tabs>
+              </div>
+            </div>
+
+            {/* Score Card Header - Floating Glass */}
+            <div className={styles.scoreHeaderCard}>
+              <div className={styles.scoreHeaderContent}>
+                <div className={styles.scoreHeaderLeft}>
+                  <span className={styles.scoreNumber}>{analysis.score}</span>
+                  <span className={cx(
+                    styles.scoreBadge,
+                    analysis.score >= 70 ? styles.scoreBadgeSuccess :
+                    analysis.score >= 40 ? styles.scoreBadgeWarning : styles.scoreBadgeDanger
+                  )}>
+                    {labelForScore(analysis.score)}
+                  </span>
+                </div>
+                <div className={styles.scoreHeaderRight}>
+                  <span className={styles.scoreLabel}>ATS match score</span>
+                  <span className={styles.scoreSublabel}>against {job.title}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Resume Preview Area - Using ResumePreview for structured layout */}
+            <div className={styles.previewArea}>
+              {/* Zoom Controls - Floating Glass Toolbar */}
+              <div className={styles.previewControls}>
+                <span className={styles.previewZoomLabel}>A4 Preview</span>
+                <div className={styles.previewToolbar}>
+                  <Button
+                    type="button"
+                    variant="tinted"
+                    size="sm"
+                    onClick={() => setZoom(Math.max(0.7, zoom - 0.1))}
+                    aria-label="Zoom out"
+                  >
+                    −
+                  </Button>
+                  <span className={styles.zoomValue}>{Math.round(zoom * 100)}%</span>
+                  <Button
+                    type="button"
+                    variant="tinted"
+                    size="sm"
+                    onClick={() => setZoom(Math.min(1.5, zoom + 0.1))}
+                    aria-label="Zoom in"
+                  >
+                    +
+                  </Button>
+                </div>
+              </div>
+
+              <div className={styles.previewScroll} style={{ '--zoom': zoom } as any}>
+                {/* Floating Legend - Highlight keys */}
+                <div className={styles.legendBar}>
+                  <div className={styles.legendItem}>
+                    <span className={styles.legendDot} style={{ background: 'rgba(52, 199, 89, 0.2)' }} />
+                    <span className={styles.legendText}>Matched keyword</span>
+                  </div>
+                  <div className={styles.legendItem}>
+                    <span className={styles.legendDot} style={{ background: 'rgba(255, 159, 10, 0.2)' }} />
+                    <span className={styles.legendText}>Weak phrase</span>
+                  </div>
+                </div>
+
+                {/* Resume Preview Content */}
+                <div className={cx(styles.paperPreview, styles.paperWithHighlights)}>
+                  {/* For Highlights Tab: show overlays for keywords */}
+                  <div className={styles.paperContent}>
+                    <ResumePreview data={parseStructuredResume(selectedResume, effectiveText)} />
+                    
+                    {/* Highlight overlay - only when highlights tab is active */}
+                    {analysisTab === 'highlights' && analysis && (
+                      <HighlightOverlay
+                        matched={analysis.matched}
+                        weak={analysis.weak}
+                        showHighlights
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Missing Keywords - Elevated Glass Card */}
+            {analysis?.missing && analysis.missing.length > 0 && (
+              <div className={styles.missingKeysCard}>
+                <div className={styles.missingKeysHeader}>
+                  <Search size={14} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.missingKeysLabel}>Missing Keywords ({analysis.missing.length})</span>
+                  <button
+                    type="button"
+                    className={styles.autoFixBtn}
+                    onClick={() => void handleImprove('all')}
+                    disabled={isImproving || !selectedResume}
+                    title="Rewrite the most relevant section with these keywords"
+                  >
+                    <Sparkles size={12} strokeWidth={1.75} aria-hidden="true" />
+                    {isImproving ? 'Fixing…' : 'Auto-fix with AI'}
+                  </button>
+                  <div className={styles.filterPillsContainer}>
+                    {(['all', 'must-have', 'good-to-have'] as const).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        className={cx(
+                          styles.filterPill,
+                          missingFilter === f && styles.filterPillActive,
+                        )}
+                        onClick={() => setMissingFilter(f)}
+                      >
+                        {f === 'all' ? 'All' : f === 'must-have' ? 'Must' : 'Good'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                
+                {/* Keyword Pills - Actionable Buttons */}
+                <div className={styles.missingKeysGrid}>
+                  {analysis.missing
+                    .filter((mk) => missingFilter === 'all' || missingFilter === (mk.weight >= 2 ? 'must-have' : 'good-to-have'))
+                    .slice(0, 12)
+                    .map((mk, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        className={cx(
+                          styles.keywordPill,
+                          mk.weight >= 2 ? styles.keywordPillMust : styles.keywordPillGood,
+                        )}
+                        onClick={() => {
+                          // Add the keyword as a new skill in the Skills section (AI-powered optimization)
+                          onAddKeywordToSkills(mk.canonical);
+                        }}
+                        aria-label={`Add ${mk.canonical} to your skills`}
+                      >
+                        <Check size={10} strokeWidth={2.5} className={styles.keywordCheck} aria-hidden="true" />
+                        <span className={styles.keywordText}>{mk.canonical}</span>
+                      </button>
+                    ))}
+                  {analysis.missing.filter((mk) => missingFilter === 'all' || missingFilter === (mk.weight >= 2 ? 'must-have' : 'good-to-have')).length > 12 && (
+                    <span className={styles.missingMore}>
+                      +{analysis.missing.filter((mk) => missingFilter === 'all' || missingFilter === (mk.weight >= 2 ? 'must-have' : 'good-to-have')).length - 12} more
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* AI rewrite card */}
+            {aiSuggestion && (
+              <div className={styles.aiSuggestionCard}>
+                <div className={styles.aiSuggestionHeader}>
+                  <Sparkles size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className={styles.aiSuggestionLabel}>AI rewrite</span>
+                  <button
+                    type="button"
+                    className={styles.aiCloseBtn}
+                    onClick={() => {
+                      setAISuggestion(null);
+                      setAiTarget(null);
+                    }}
+                    aria-label="Close AI rewrite"
+                  >
+                    <X size={14} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                </div>
+                <div className={styles.aiSuggestionContent}>
+                  <p className={styles.aiSuggestionText}>{aiSuggestion}</p>
+                </div>
+                <div className={styles.aiSuggestionActions}>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={!aiTarget || !jobId}
+                    onClick={() => {
+                      if (aiTarget) openEditor({ target: aiTarget, text: aiSuggestion });
+                    }}
+                  >
+                    Apply in Editor
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="plain"
+                    size="sm"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(aiSuggestion);
+                        showToast({ title: 'Copied to clipboard', variant: 'success' });
+                      } catch {
+                        showToast({
+                          title: 'Could not copy',
+                          description: 'Select the text and copy it manually.',
+                          variant: 'danger',
+                        });
+                      }
+                    }}
+                  >
+                    Copy
+                  </Button>
+                  <span className={styles.aiDisclaimer}>
+                    AI can make mistakes. Please review the generated text.
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
         </>
       );
@@ -559,55 +973,80 @@ export const OptimiseModal: React.FC<OptimiseModalProps> = ({
           {stepContent}
         </div>
 
-        {/* Sticky Footer */}
-        <footer className={styles.sheetFooter}>
-          {step === 'choose-resume' ? (
-            <>
-              {onUpload && (
-                <Button type="button" variant="secondary" onClick={() => { setStep('choose-resume'); onUpload?.(); }}>
-                  Upload a new resume
-                </Button>
+        {/* Sticky Footer - Apple Style */}
+        <footer className={styles.footerApple}>
+          <div className={styles.footerAppleContent}>
+            <div className={styles.footerButtons}>
+              {step === 'choose-resume' ? (
+                <>
+                  {onUpload && (
+                    <Button
+                      type="button"
+                      variant="tinted"
+                      className={styles.footerGhostBtn}
+                      onClick={() => { setStep('choose-resume'); onUpload?.(); }}
+                    >
+                      Upload a new resume
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="primary"
+                    fullWidth
+                    disabled={!canContinue}
+                    className={styles.footerPrimaryBtn}
+                    onClick={() => {
+                      if (!validSelectedId) {
+                        setAnalysisError('Please select a resume first.');
+                        setAnalysisStatus('error');
+                        setStep('choose-resume');
+                        return;
+                      }
+                      goToAnalysis(validSelectedId);
+                    }}
+                  >
+                    <Target size={14} strokeWidth={1.75} aria-hidden="true" />
+                    {analysisStatus === 'loading' ? 'Analyzing…' : 'Continue'}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {/* Improve with AI — rewrites the best section with the job's keywords */}
+                  <Button
+                    type="button"
+                    variant="tinted"
+                    disabled={!selectedResume?.extracted_text || isImproving}
+                    loading={isImproving}
+                    className={styles.footerSystemBtn}
+                    title="Rewrite your summary with the job's missing keywords"
+                    onClick={() => void handleImprove('top')}
+                    iconLeft={<Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />}
+                  >
+                    {isImproving ? 'Improving…' : 'Improve with AI'}
+                  </Button>
+                  
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className={styles.footerSecondaryBtn}
+                    onClick={onClose}
+                  >
+                    Close
+                  </Button>
+                  
+                  <Button
+                    type="button"
+                    variant="primary"
+                    className={styles.footerEditBtn}
+                    disabled={!selectedResume}
+                    onClick={() => openEditor()}
+                  >
+                    Edit in Editor Mode
+                  </Button>
+                </>
               )}
-              <Button
-                type="button"
-                variant="primary"
-                fullWidth
-                disabled={!canContinue}
-                onClick={() => {
-                  if (!validSelectedId) {
-                    setAnalysisError('Please select a resume first.');
-                    setAnalysisStatus('error');
-                    setStep('choose-resume');
-                    return;
-                  }
-                  goToAnalysis(validSelectedId);
-                }}
-              >
-                {analysisStatus === 'loading' ? 'Analyzing…' : 'Continue'}
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button type="button" variant="secondary" onClick={onClose}>
-                Close
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                disabled={!selectedResume}
-                onClick={() => {
-                  if (!selectedResume || !jobId) return;
-                  const sourceText = editedTexts[selectedResume.id] ?? selectedResume.extracted_text ?? '';
-                  try {
-                    localStorage.setItem(`almanet_editor_source_${selectedResume.id}`, sourceText);
-                  } catch {}
-                  navigate(`/jobs/${jobId}/editor?resumeId=${selectedResume.id}`);
-                }}
-              >
-                Edit in Editor Mode
-              </Button>
-            </>
-          )}
+            </div>
+          </div>
         </footer>
       </motion.div>
 

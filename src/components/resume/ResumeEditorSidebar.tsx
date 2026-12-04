@@ -3,7 +3,8 @@
  *
  * Shows the ATS Issues box at the top, then accordion-based forms for each
  * resume section. All edits flow up through `onChange` so the preview updates
- * live. No AI calls — manual, rule-based editing only.
+ * live. Rule-based editing is always available; "Improve with AI" appears only
+ * when the editor received job context from the Optimise analysis.
  */
 
 import React, { useEffect, useState } from 'react';
@@ -20,19 +21,21 @@ import {
   Info,
   Plus,
   RefreshCw,
+  Sparkles,
   Trash2,
   User,
   Wrench,
   X,
 } from 'lucide-react';
 import type { ATSIssue } from '../../lib/resume/atsLogic';
+import { improveResumeText, splitTextToBullets } from '../../lib/ai';
 import type {
   ResumeEducation,
   ResumeExperience,
   ResumeProject,
   StructuredResume,
 } from '../../types/resume';
-import { Button, Select } from '../ui';
+import { Button, Select, useToast } from '../ui';
 import { cx } from '../ui/internal';
 import styles from './ResumeEditorSidebar.module.css';
 
@@ -50,6 +53,8 @@ interface ResumeEditorSidebarProps {
   issues: ATSIssue[];
   activeIssueId: string | null;
   missingKeywords: string[];
+  /** Job description from the Optimise analysis — gives AI rewrite context. */
+  jobDescription?: string;
   onIssueClick: (issueId: string) => void;
   className?: string;
   /** Parse confidence from the structured parser. */
@@ -125,6 +130,7 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
   issues,
   activeIssueId,
   missingKeywords,
+  jobDescription,
   onIssueClick,
   className,
   parseConfidence,
@@ -139,6 +145,54 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
   const [unclassifiedOpen, setUnclassifiedOpen] = useState(false);
   /** Map of unclassified index → chosen move-to section id. */
   const [unclassifiedTargets, setUnclassifiedTargets] = useState<Record<number, string>>({});
+  /** Which AI action is in flight — `summary`, `exp:<id>` or `proj:<id>`. */
+  const [aiBusy, setAiBusy] = useState<string | null>(null);
+  const { show: showToast } = useToast();
+
+  /** AI stays out of the way unless the analysis handed over job context. */
+  const aiContextReady = missingKeywords.length > 0 || Boolean(jobDescription?.trim());
+
+  /** Rewrite one block of text, then apply it only if the model changed it. */
+  const runAiRewrite = async (
+    targetKey: string,
+    text: string,
+    apply: (next: string) => void,
+    label: string,
+  ) => {
+    if (aiBusy) return;
+    setAiBusy(targetKey);
+    let result: { text: string; changed: boolean; error?: string };
+    try {
+      result = await improveResumeText(text, missingKeywords, jobDescription ?? '');
+    } catch (err) {
+      result = { text, changed: false, error: err instanceof Error ? err.message : 'The AI service is unavailable.' };
+    }
+    setAiBusy(null);
+
+    if (result.error) {
+      showToast({
+        title: 'AI could not improve that text',
+        description: `${result.error} Your original text is unchanged.`,
+        variant: 'danger',
+        duration: 6000,
+      });
+      return;
+    }
+    if (!result.changed) {
+      showToast({
+        title: 'No changes needed',
+        description: 'AI kept your text as it is.',
+        variant: 'info',
+      });
+      return;
+    }
+    apply(result.text);
+    showToast({
+      title: 'Rewrite ready',
+      description: `Review the improved ${label} before saving.`,
+      variant: 'success',
+    });
+  };
 
   /** Remove a line from the unclassified list (manual fix). */
   const removeUnclassified = (index: number) => {
@@ -358,6 +412,20 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                   spellCheck={false}
                 />
               </Field>
+              {aiContextReady && (
+                <AiAction
+                  busy={aiBusy === 'summary'}
+                  disabled={aiBusy !== null || !data.summary.trim()}
+                  onClick={() =>
+                    void runAiRewrite(
+                      'summary',
+                      data.summary,
+                      (next) => onChange({ ...data, summary: next.replace(/\s+/g, ' ').trim() }),
+                      'summary',
+                    )
+                  }
+                />
+              )}
             </div>
             </>
           );
@@ -451,6 +519,21 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                       placeholder="Built a React dashboard…"
                     />
                   </Field>
+                  {aiContextReady && (
+                    <AiAction
+                      busy={aiBusy === `exp:${e.id}`}
+                      disabled={aiBusy !== null || !e.bullets.join('').trim()}
+                      onClick={() =>
+                        void runAiRewrite(
+                          `exp:${e.id}`,
+                          e.bullets.join('\n'),
+                          (next) =>
+                            patchExperience(e.id, { bullets: splitTextToBullets(next) }),
+                          'experience bullets',
+                        )
+                      }
+                    />
+                  )}
                 </div>
               ))}
               <button
@@ -560,6 +643,20 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                       placeholder="Implemented JWT auth…"
                     />
                   </Field>
+                  {aiContextReady && (
+                    <AiAction
+                      busy={aiBusy === `proj:${p.id}`}
+                      disabled={aiBusy !== null || !p.bullets.join('').trim()}
+                      onClick={() =>
+                        void runAiRewrite(
+                          `proj:${p.id}`,
+                          p.bullets.join('\n'),
+                          (next) => patchProject(p.id, { bullets: splitTextToBullets(next) }),
+                          'project bullets',
+                        )
+                      }
+                    />
+                  )}
                 </div>
               ))}
               <button
@@ -911,6 +1008,39 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
 };
 
 /* ── Small building blocks ────────────────────────────────────────────── */
+
+/**
+ * One AI action plus its trust disclaimer. The wrapper carries the soft glow
+ * while a rewrite is in flight; the Button's own spinner handles the state.
+ */
+function AiAction({
+  busy,
+  disabled,
+  onClick,
+}: {
+  busy: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <div className={styles.aiRow}>
+      <span className={cx(styles.aiBtnWrap, busy && styles.aiBtnBusy)}>
+        <Button
+          type="button"
+          variant="tinted"
+          size="sm"
+          loading={busy}
+          disabled={disabled}
+          iconLeft={<Sparkles size={13} strokeWidth={1.75} aria-hidden="true" />}
+          onClick={onClick}
+        >
+          {busy ? 'Improving…' : 'Improve with AI'}
+        </Button>
+      </span>
+      <p className={styles.aiNote}>AI can make mistakes. Please review the generated text.</p>
+    </div>
+  );
+}
 
 function Field({
   label,
