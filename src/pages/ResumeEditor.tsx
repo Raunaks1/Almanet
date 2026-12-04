@@ -9,7 +9,7 @@
  * untouched.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useResumes } from '../lib/resume/useResumes';
 import { computeATSReadiness } from '../lib/resume/atsLogic';
@@ -18,6 +18,13 @@ import { exportResumePdf } from '../lib/resume/pdfExport';
 import { fetchResumeFile } from '../lib/resume/fetchResumeFile';
 import { updateResumeContent } from '../lib/resumes';
 import { extractResumeText } from '../lib/extractResumeText';
+import {
+  clearPendingAiRewrite,
+  readEditorJobContext,
+  readPendingAiRewrite,
+  splitTextToBullets,
+} from '../lib/ai';
+import type { EditorJobContext, PendingAiRewrite } from '../lib/ai';
 import type { ResumeData } from '../lib/resume/resumeModel';
 import type { StructuredResume, ResumeExperience, ResumeProject, ResumeEducation } from '../types/resume';
 import { ResumeEditorLayout } from '../components/resume/ResumeEditorLayout';
@@ -46,9 +53,38 @@ export const ResumeEditor: React.FC = () => {
   // Editor state — the structured resume being edited.
   const [editorData, setEditorData] = useState<StructuredResume | null>(null);
 
+  // Job context handed over by the Optimise modal — powers the AI rewrite
+  // actions and the skills suggestions. Null when the editor is opened alone.
+  const [jobContext, setJobContext] = useState<EditorJobContext | null>(null);
+
+  // A rewrite staged from the Optimise modal, applied after parsing. The ref
+  // survives the automatic re-read path, which parses the text a second time.
+  const pendingRewriteRef = useRef<PendingAiRewrite | null>(null);
+
   // Preview mode: 'original' shows the uploaded file exactly; 'optimised' shows
   // the structured editor output as typeset text.
   const [previewMode, setPreviewMode] = useState<PreviewMode>('original');
+
+  // Score trend tracking - record ATS score changes as user edits
+  const [scoreHistory, setScoreHistory] = useState<Array<{ score: number; time: number }>>([]);
+  const scoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastScoreRef = useRef<number>(0);
+
+  /**
+   * Apply a rewrite staged by the Optimise modal to a freshly parsed resume.
+   * Targets are index-based because parser ids are regenerated per parse.
+   */
+  const applyPendingRewrite = useCallback((parsed: StructuredResume) => {
+    const pending = pendingRewriteRef.current;
+    if (!pending) return;
+    if (pending.target.kind === 'summary') {
+      parsed.summary = pending.text.replace(/\s+/g, ' ').trim();
+      return;
+    }
+    const list = pending.target.kind === 'experience' ? parsed.experience : parsed.projects;
+    const entry = list[pending.target.index];
+    if (entry) entry.bullets = splitTextToBullets(pending.text);
+  }, []);
 
   /**
    * Re-run extraction + structured parsing from the stored file — e.g. for
@@ -64,11 +100,17 @@ export const ResumeEditor: React.FC = () => {
       });
       const text = await extractResumeText(file);
       const parsed = parseRawTextToStructured(text);
+      const hadPendingRewrite = pendingRewriteRef.current !== null;
+      applyPendingRewrite(parsed);
       setSourceText(text);
       setEditorData(parsed);
       const updated = await updateResumeContent(selectedResume.user_id, selectedResume.id, text, parsed);
       if (updated !== 1) {
         // Row count check — local state is already refreshed from the fresh parse.
+      }
+      if (hadPendingRewrite) {
+        pendingRewriteRef.current = null;
+        clearPendingAiRewrite(selectedResume.id);
       }
       const sectionCount =
         parsed.experience.length +
@@ -89,14 +131,15 @@ export const ResumeEditor: React.FC = () => {
         variant: 'danger',
       });
     }
-  }, [selectedResume, showToast]);
+  }, [selectedResume, showToast, applyPendingRewrite]);
 
   useEffect(() => {
     if (!selectedResume || editorData) return;
+    let stagedSource: string | null = null;
     try {
-      const stored = localStorage.getItem(`almanet_editor_source_${selectedResume.id}`);
-      if (stored) {
-        setSourceText(stored);
+      stagedSource = localStorage.getItem(`almanet_editor_source_${selectedResume.id}`);
+      if (stagedSource) {
+        setSourceText(stagedSource);
         localStorage.removeItem(`almanet_editor_source_${selectedResume.id}`);
       }
       const issueId = localStorage.getItem(`almanet_editor_issue_${selectedResume.id}`);
@@ -107,16 +150,30 @@ export const ResumeEditor: React.FC = () => {
     } catch {
       // localStorage unavailable — ignore.
     }
-    const parsed = parseRawTextToStructured(selectedResume.extracted_text ?? '');
+    setJobContext(readEditorJobContext(selectedResume.id));
+    pendingRewriteRef.current = readPendingAiRewrite(selectedResume.id);
+
+    // Prefer the text the Optimise modal just analysed; fall back to the row.
+    const parsed = parseRawTextToStructured(
+      stagedSource ?? selectedResume.extracted_text ?? '',
+    );
+    const parsedRow = selectedResume as unknown as { parsed?: { extractor?: number } };
+    const needsReRead = !parsedRow.parsed?.extractor;
+
+    applyPendingRewrite(parsed);
+    if (!needsReRead) {
+      pendingRewriteRef.current = null;
+      clearPendingAiRewrite(selectedResume.id);
+    }
     setEditorData(parsed);
 
     // Auto re-extract when the stored text was produced by the old extractor
-    // (no extractor version marker in parsed).
-    const parsedRow = selectedResume as unknown as { parsed?: { extractor?: number } };
-    if (!parsedRow.parsed?.extractor) {
+    // (no extractor version marker in parsed). The pending rewrite survives in
+    // the ref and is applied again to the fresh parse.
+    if (needsReRead) {
       void handleReRead();
     }
-  }, [selectedResume, editorData, handleReRead]);
+  }, [selectedResume, editorData, handleReRead, applyPendingRewrite]);
 
   // ATS issues for the current (unedited) source text — used to surface
   // warnings in the left panel's ATS Issues box.
@@ -124,6 +181,41 @@ export const ResumeEditor: React.FC = () => {
     if (!sourceText) return null;
     return computeATSReadiness(sourceText);
   }, [sourceText]);
+
+  // ── Score Trend Tracking ──
+  // Debounced effect that records when ATS score changes (user typed something)
+  useEffect(() => {
+    if (!atsReadiness) return;
+    
+    const newScore = atsReadiness.score;
+    if (lastScoreRef.current !== newScore) {
+      // Score changed - record it
+      setScoreHistory((prev) => {
+        const now = Date.now();
+        // Only add to history if significantly changed or first time
+        const lastEntry = prev[prev.length - 1];
+        if (
+          lastEntry && 
+          Math.abs(newScore - lastEntry.score) < 1 && 
+          now - lastEntry.time < 2000  // same score within 2 seconds = same session
+        ) {
+          return prev; // Don't add duplicate close-in-time scores
+        }
+        // Add new entry, keeping only last 20
+        const next = [...prev, { score: newScore, time: now }];
+        if (next.length > 20) return next.slice(-20);
+        return next;
+      });
+      lastScoreRef.current = newScore;
+    }
+  }, [atsReadiness]);
+
+  // Clear old scores when resume changes
+  useEffect(() => {
+    if (selectedResume?.id) {
+      lastScoreRef.current = 0;
+    }
+  }, [selectedResume?.id]);
 
   const handleEditorChange = useCallback((next: StructuredResume) => {
     setEditorData(next);
@@ -205,7 +297,8 @@ export const ResumeEditor: React.FC = () => {
         onChange={handleEditorChange}
         issues={atsReadiness?.issues ?? []}
         activeIssueId={activeIssueId}
-        missingKeywords={[]}
+        missingKeywords={jobContext?.keywords ?? []}
+        jobDescription={jobContext?.description ?? ''}
         onIssueClick={setActiveIssueId}
         isMobile={isMobile}
         resumeName={selectedResume.file_name ?? 'Resume'}

@@ -1,0 +1,11 @@
+<svg width="256" height="256" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+  <rect width="256" height="256" fill="#1D1D1F"/>
+  <!-- Yellow ring -->
+  <circle cx="128" cy="128" r="96" stroke="#FFAB00" stroke-width="8" fill="none"/>
+  <!-- Initials 'R' - white circle placeholder -->
+  <circle cx="128" cy="128" r="16" fill="white"/>
+  <!-- Purple accent dot -->
+  <circle cx="128" cy="128" r="12" fill="#A78BF5"/>
+  <!-- Additional detail for 'R' shape -->
+  <path d="M128 180 L128 200 M180 144 L152 112 M144 168 L128 152 M112 168 L96 112 M128 88 L128 68" stroke="white" stroke-width="12" fill="none"/>
+</svg>

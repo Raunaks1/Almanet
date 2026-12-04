@@ -104,21 +104,6 @@
   margin-bottom: 8px;
 }
 
-.monogram {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-2);
-  background: linear-gradient(180deg, var(--accent-subtle), color-mix(in srgb, var(--accent) 18%, var(--surface)));
-  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
-  color: var(--accent-text);
-  display: grid;
-  place-items: center;
-  font: var(--type-headline);
-  font-size: 18px;
-  font-weight: 700;
-  flex-shrink: 0;
-}
-
 .jobInfo { min-width: 0; }
 
 .jobTitle {
@@ -259,6 +244,24 @@
 }
 
 .optimiseBtn { margin-top: 8px; }
+
+/* ── Logo.dev attribution (free-tier backlink) ── */
+.logoAttribution {
+  margin: 4px 0 0;
+  font: var(--type-caption);
+  color: var(--text-3);
+  text-align: center;
+}
+
+.logoAttribution a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.logoAttribution a:hover {
+  color: var(--accent);
+}
 
 /* ── Resume selector bar ── */
 .resumeSelectorBar {

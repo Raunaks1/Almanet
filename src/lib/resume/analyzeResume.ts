@@ -81,6 +81,21 @@ export interface ResumeAnalysis {
   noDescription: boolean;
 }
 
+/** Simple hash of a string for use as a cache key. */
+function hashString(s: string): string {
+  let hash = 0;
+  for (let i = 0; i < s.length; i++) {
+    const char = s.charCodeAt(i);
+    hash = ((hash << 5) - hash + char) | 0; // eslint-disable-line no-bitwise
+  }
+  return String(hash);
+}
+
+/** Cache for analyzeResume results, keyed by (resume hash, job id).
+ *  Prevents re-processing on every editor keystroke.
+ */
+const analysisCache = new Map<string, ResumeAnalysis>();
+
 /** Safe fallback returned when analysis cannot complete. Never throws. */
 export const FALLBACK_ANALYSIS: ResumeAnalysis = {
   score: 0,
@@ -277,6 +292,14 @@ export function analyzeResume(resumeText: string, job: AnalysisJob): ResumeAnaly
     return FALLBACK_ANALYSIS;
   }
 
+  // ── Check cache: keyed by (resume text hash, job canonical id) ─────────
+  const resumeHash = hashString(text);
+  const jobKey = [safeJob.title, safeJob.company, safeJob.min_years, safeJob.required_skills?.join(',')].join('|');
+  const cacheKey = `${resumeHash}|${jobKey}`;
+  if (analysisCache.has(cacheKey)) {
+    return analysisCache.get(cacheKey)!;
+  }
+
   try {
     const wordCount = text.split(/\s+/).filter((w) => w.length > 0).length;
     const sections = detectSections(text);
@@ -456,7 +479,7 @@ export function analyzeResume(resumeText: string, job: AnalysisJob): ResumeAnaly
 
     const topFixes = computeTopFixes(missing, weak, bullets, sections, wordCount);
 
-    return {
+    const result = {
       score,
       label,
       parts,
@@ -469,6 +492,11 @@ export function analyzeResume(resumeText: string, job: AnalysisJob): ResumeAnaly
       sections,
       noDescription,
     };
+
+  // ── Store in cache ────────────────────────────────────────────────────
+  analysisCache.set(cacheKey, result);
+
+  return result;
   } catch {
     return FALLBACK_ANALYSIS;
   }
