@@ -15,7 +15,11 @@ import type { GlobeTestimonial } from "@/components/ui/testimonial-globe";
 const portrait = (id: string) =>
   `https://images.unsplash.com/${id}?auto=format&fit=crop&w=240&h=240&q=80`;
 
-const raunakPhoto = "/members/raunak.jpg";
+/**
+ * Local portraits live in public/members. Prefix with BASE_URL so they resolve
+ * on GitHub Pages, where the app is served from /Almanet/.
+ */
+const memberPhoto = (file: string) => `${import.meta.env.BASE_URL}members/${file}`;
 
 export const globePeople: GlobeTestimonial[] = [
   {
@@ -30,26 +34,26 @@ export const globePeople: GlobeTestimonial[] = [
     image: portrait("photo-1500648767791-00dcc994a43e"),
   },
   {
-    id: "kenji-tokyo",
-    name: "Kenji",
+    id: "ishan-tokyo",
+    name: "Ishan",
     role: "Alumni",
     city: "Tokyo",
     country: "JP",
     lat: 35.68,
     lng: 139.69,
     quote: "Leading AI robotics research at Tokyo Tech — always open to connect with curious juniors.",
-    image: portrait("photo-1507003211169-0a1dd7228f2d"),
+    image: memberPhoto("ishan.jpg"),
   },
   {
-    id: "kiran-singapore",
-    name: "Kiran",
+    id: "reet-singapore",
+    name: "Reet",
     role: "Student",
     city: "Singapore",
     country: "SG",
     lat: 1.28,
     lng: 103.83,
     quote: "Looking for a summer internship referral in fintech — happy to share my portfolio.",
-    image: portrait("photo-1506794778202-cad84cf45f1d"),
+    image: memberPhoto("reet.jpg"),
   },
   {
     id: "raunak-mumbai",
@@ -60,18 +64,18 @@ export const globePeople: GlobeTestimonial[] = [
     lat: 19.08,
     lng: 72.88,
     quote: "Connecting directly with alumni for referrals and mock interviews completely transformed my prep.",
-    image: raunakPhoto,
+    image: memberPhoto("raunak.jpg"),
   },
   {
-    id: "zaid-dubai",
-    name: "Zaid",
+    id: "prathmesh-dubai",
+    name: "Prathmesh",
     role: "Alumni",
     city: "Dubai",
     country: "AE",
     lat: 25.20,
     lng: 55.27,
     quote: "Scaling cloud infrastructure across MENA — reach out if you're exploring tech roles in the Emirates.",
-    image: portrait("photo-1501196354995-cbb51c65aaea"),
+    image: memberPhoto("prathmesh.jpg"),
   },
   {
     id: "lukas-berlin",

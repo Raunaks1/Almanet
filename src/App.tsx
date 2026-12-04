@@ -21,6 +21,10 @@ const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const Chat = lazy(() => import('./pages/Chat'));
 const ShellPreview = lazy(() => import('./pages/ShellPreview'));
 const ComingSoon = lazy(() => import('./pages/ComingSoon'));
+const ContactWithGlobe = lazy(() => import('./components/ui/contact-with-globe'));
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
+const TermsOfUse = lazy(() => import('./pages/TermsOfUse'));
+const CommunityGuidelines = lazy(() => import('./pages/CommunityGuidelines'));
 
 function RouteTitle() {
   const { pathname } = useLocation();
@@ -95,10 +99,10 @@ function App() {
               <Route path="/" element={<Home />} />
               <Route path="/auth" element={<Auth />} />
               <Route path="/about" element={<ComingSoon title="About" />} />
-              <Route path="/contact" element={<ComingSoon title="Contact" />} />
-              <Route path="/privacy" element={<ComingSoon title="Privacy Policy" />} />
-              <Route path="/terms" element={<ComingSoon title="Terms of Use" />} />
-              <Route path="/guidelines" element={<ComingSoon title="Community Guidelines" />} />
+              <Route path="/contact" element={<ContactWithGlobe />} />
+              <Route path="/privacy" element={<PrivacyPolicy />} />
+              <Route path="/terms" element={<TermsOfUse />} />
+              <Route path="/guidelines" element={<CommunityGuidelines />} />
 
               {/* Authenticated pages share the app shell */}
               <Route element={<AppShell />}>

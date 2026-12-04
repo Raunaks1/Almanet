@@ -13,10 +13,16 @@ import {
   Phone,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import {
+  describeIdDocumentError,
+  uploadIdDocument,
+  validateIdDocument,
+} from '../lib/idDocuments';
 import type { UserProfile } from './Directory';
 import { COLLEGE_NAMES, getBranchesForCollege } from '../lib/colleges';
 import { DURATION, EASE_REVEAL } from '../lib/motion';
 import { PageHeader } from '../components/shell/PageHeader';
+import { IdDocumentUpload } from '../components/verification/IdDocumentUpload';
 import {
   Avatar,
   Badge,
@@ -61,6 +67,9 @@ const Profile: React.FC = () => {
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
+  // Verification document state
+  const [idDocFile, setIdDocFile] = useState<File | null>(null);
+
   // UI-only state
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -100,6 +109,20 @@ const Profile: React.FC = () => {
     setEditForm((prev) => ({ ...prev, [name]: value }));
   };
 
+  const onIdDocument = (file: File | null) => {
+    if (!file) {
+      setIdDocFile(null);
+      return;
+    }
+    const problem = validateIdDocument(file);
+    if (problem) {
+      toast.show({ title: 'Cannot use that file', description: problem, variant: 'warning' });
+      setIdDocFile(null);
+      return;
+    }
+    setIdDocFile(file);
+  };
+
   const handleSave = async () => {
     if (!profile) return;
     setIsSaving(true);
@@ -121,7 +144,26 @@ const Profile: React.FC = () => {
         }
       }
 
+      // Upload the verification document if a new file was selected.
+      // A failed upload must not discard the rest of the profile edits.
+      let idDocumentPath = editForm.id_document_url || profile.id_document_url || null;
+      if (idDocFile) {
+        try {
+          idDocumentPath = await uploadIdDocument(idDocFile, profile.id);
+        } catch (err) {
+          console.warn('ID document upload failed:', err instanceof Error ? err.message : err);
+          toast.show({
+            title: 'ID document not uploaded',
+            description: describeIdDocumentError(err),
+            variant: 'warning',
+          });
+          idDocumentPath = profile.id_document_url || null;
+        }
+      }
+
       const updatedForm = { ...editForm, avatar_url: avatarUrl };
+      if (idDocumentPath) updatedForm.id_document_url = idDocumentPath;
+
       const { error } = await supabase
         .from('profiles')
         .update(updatedForm)
@@ -133,6 +175,7 @@ const Profile: React.FC = () => {
       setIsEditing(false);
       setAvatarFile(null);
       setAvatarPreview(null);
+      setIdDocFile(null);
       toast.show({ title: 'Profile saved', variant: 'success' });
     } catch (err) {
       console.error('Error saving profile:', err);
@@ -182,6 +225,7 @@ const Profile: React.FC = () => {
   const isDirty = useMemo(() => {
     if (!profile) return false;
     if (avatarFile) return true;
+    if (idDocFile) return true;
     const keys: Array<keyof UserProfile> = [
       'full_name', 'bio', 'location', 'phone', 'linkedin', 'twitter', 'visibility',
       'college', 'graduation_year', 'degree', 'branch', 'industry', 'employer',
@@ -195,13 +239,14 @@ const Profile: React.FC = () => {
     const es = (editForm.skills ?? []).join('|');
     const ps = (profile.skills ?? []).join('|');
     return es !== ps || (editForm.avatar_url ?? '') !== (profile.avatar_url ?? '');
-  }, [avatarFile, editForm, profile]);
+  }, [avatarFile, editForm, idDocFile, profile]);
 
   const cancelEdit = () => {
     if (profile) setEditForm(profile);
     setIsEditing(false);
     setAvatarFile(null);
     setAvatarPreview(null);
+    setIdDocFile(null);
     setSkillDraft('');
   };
 
@@ -543,6 +588,20 @@ const Profile: React.FC = () => {
                 </div>
               </div>
             </section>
+
+            {profile.user_type !== 'admin' && (
+              <section className={styles.group}>
+                <div className={styles.groupHeader}><h2 className={styles.groupTitle}>Verification document</h2></div>
+                <div className={styles.editForm}>
+                  <IdDocumentUpload
+                    file={idDocFile}
+                    onFileChange={onIdDocument}
+                    existing={!!profile.id_document_url}
+                    inputId="profile-id-document"
+                  />
+                </div>
+              </section>
+            )}
 
             {profile.user_type === 'student' && (
               <section className={styles.group}>

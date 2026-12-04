@@ -1,0 +1,225 @@
+/* Team Section — Plain CSS Modules with Almanet design tokens */
+
+.section {
+  position: relative;
+  width: 100%;
+  padding: clamp(48px, 7vw, 88px) 0;
+}
+
+.section[id] {
+  scroll-margin-top: 80px;
+}
+
+.svgDefs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.container {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 var(--page-gutter);
+}
+
+/* ─── Centered Header ─── */
+.header {
+  max-width: 620px;
+  margin: 0 auto clamp(40px, 6vw, 64px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--text);
+  font: var(--type-caption);
+  font-weight: 500;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font);
+  font-size: clamp(30px, 4.2vw, 48px);
+  line-height: 1.12;
+  font-weight: 600;
+  letter-spacing: var(--tracking-title);
+  color: var(--text);
+}
+
+/* ─── 4-column Responsive Grid ─── */
+.grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 36px 24px;
+}
+
+@media (min-width: 640px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 28px;
+  }
+}
+
+/* ─── Member Item (open canvas, no outer box) ─── */
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 20px;
+}
+
+.figure {
+  margin: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.portraitFrame {
+  position: relative;
+  width: 100%;
+  max-width: 280px;
+  aspect-ratio: 1 / 1.04;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-4);
+}
+
+.shapeDoublePill {
+  clip-path: url(#team-shape-double-pill);
+}
+
+.shapeArch {
+  clip-path: url(#team-shape-arch);
+}
+
+.shapeOval {
+  clip-path: url(#team-shape-oval);
+}
+
+.shapeTriplePill {
+  clip-path: url(#team-shape-triple-pill);
+}
+
+.img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: center 20%;
+  transition: transform var(--dur-slow) var(--ease-reveal), filter var(--dur-slow) var(--ease-reveal);
+}
+
+.fallbackInitials {
+  font: var(--type-title);
+  color: var(--text);
+  user-select: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card:hover .img {
+    transform: scale(1.03);
+    filter: grayscale(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .img {
+    transition: none;
+  }
+  .card:hover .img {
+    transform: none;
+  }
+}
+
+/* ─── Name, Role & Social Links ─── */
+.meta {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.textGroup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.name {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.role {
+  margin: 0;
+  font: var(--type-footnote);
+  color: var(--text-2);
+}
+
+.socials {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.socialLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  color: var(--text);
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-fast) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .socialLink:hover {
+    background-color: var(--surface-2);
+    color: var(--accent);
+  }
+}
+
+.socialLink:active {
+  transform: scale(0.97);
+}

@@ -21,10 +21,18 @@ import {
   ShieldCheck,
   Sparkles,
   SquarePen,
+  Upload,
   Users,
 } from 'lucide-react';
 import { useAuth } from '../lib/useAuth';
-import { Skeleton } from '../components/ui';
+import { Button, Modal, Skeleton, useToast } from '../components/ui';
+import { IdDocumentUpload } from '../components/verification/IdDocumentUpload';
+import {
+  describeIdDocumentError,
+  saveIdDocumentPath,
+  uploadIdDocument,
+  validateIdDocument,
+} from '../lib/idDocuments';
 import { EASE_REVEAL } from '../lib/motion';
 import {
   computeProfileCompleteness,
@@ -159,7 +167,9 @@ const ContextBanner: React.FC<{
   isVerified: boolean;
   isAdmin: boolean;
   pendingCount: number | null;
-}> = ({ isVerified, isAdmin, pendingCount }) => {
+  needsIdDocument: boolean;
+  onUploadId: () => void;
+}> = ({ isVerified, isAdmin, pendingCount, needsIdDocument, onUploadId }) => {
   if (isVerified) {
     if (isAdmin && pendingCount != null && pendingCount > 0) {
       return (
@@ -184,6 +194,31 @@ const ContextBanner: React.FC<{
       );
     }
     return null;
+  }
+
+  if (needsIdDocument) {
+    return (
+      <aside className={`${styles.contextBanner} ${styles.bannerPending}`} role="status" aria-live="polite">
+        <div className={styles.bannerLeft}>
+          <div className={styles.bannerIcon}>
+            <Upload size={18} strokeWidth={2} aria-hidden="true" />
+          </div>
+          <div className={styles.bannerText}>
+            <span className={styles.bannerTitle}>Upload your ID document to get verified.</span>
+            <span className={styles.bannerDesc}>
+              Your account stays pending until an admin reviews it.
+            </span>
+          </div>
+        </div>
+        <Button
+          size="sm"
+          onClick={onUploadId}
+          iconLeft={<Upload size={14} strokeWidth={2} aria-hidden="true" />}
+        >
+          Upload ID document
+        </Button>
+      </aside>
+    );
   }
 
   return (
@@ -785,7 +820,7 @@ interface CardState<T> {
 const initialCard = <T,>(): CardState<T> => ({ data: null, loading: true, error: false });
 
 export const Dashboard: React.FC = () => {
-  const { user, profile, isVerified, userType } = useAuth();
+  const { user, profile, isVerified, userType, loading: authLoading, refreshProfile } = useAuth();
 
   const meta = (user?.user_metadata || {}) as Record<string, unknown>;
   const prof = (profile || {}) as Record<string, unknown>;
@@ -814,6 +849,16 @@ export const Dashboard: React.FC = () => {
   const [eventsState, setEventsState] = useState<CardState<DashboardEvent[]>>(initialCard());
   const [activityState, setActivityState] = useState<CardState<DashboardActivityItem[]>>(initialCard());
   const [pendingCount, setPendingCount] = useState<number | null>(null);
+
+  // Verification document upload, prompted from the banner while it is missing.
+  const toast = useToast();
+  const [idModalOpen, setIdModalOpen] = useState(false);
+  const [idFile, setIdFile] = useState<File | null>(null);
+  const [uploadingId, setUploadingId] = useState(false);
+  const [idUploadedLocally, setIdUploadedLocally] = useState(false);
+
+  const hasIdDocument = !!prof.id_document_url || idUploadedLocally;
+  const needsIdDocument = !isVerified && !isAdmin && !hasIdDocument;
 
   const loadData = useCallback(async () => {
     if (isLocked) {
@@ -899,6 +944,60 @@ export const Dashboard: React.FC = () => {
     loadData();
   }, [loadData]);
 
+  const onIdFileChange = (file: File | null) => {
+    if (!file) {
+      setIdFile(null);
+      return;
+    }
+    const problem = validateIdDocument(file);
+    if (problem) {
+      toast.show({ title: 'Cannot use that file', description: problem, variant: 'warning' });
+      setIdFile(null);
+      return;
+    }
+    setIdFile(file);
+  };
+
+  const closeIdModal = () => {
+    if (uploadingId) return;
+    setIdModalOpen(false);
+    setIdFile(null);
+  };
+
+  const handleUploadId = async () => {
+    if (!idFile || !user?.id) return;
+    const problem = validateIdDocument(idFile);
+    if (problem) {
+      toast.show({ title: 'Cannot use that file', description: problem, variant: 'warning' });
+      return;
+    }
+    setUploadingId(true);
+    try {
+      const path = await uploadIdDocument(idFile, user.id);
+      await saveIdDocumentPath(user.id, path);
+      // Update the banner right away, then refresh the shared profile state
+      // so the saved path is the source of truth after a reload.
+      setIdUploadedLocally(true);
+      await refreshProfile().catch(() => null);
+      setIdFile(null);
+      setIdModalOpen(false);
+      toast.show({
+        title: 'ID document uploaded',
+        description: 'Your account stays pending until an admin approves it.',
+        variant: 'success',
+      });
+    } catch (err) {
+      console.warn('ID document upload failed:', err instanceof Error ? err.message : err);
+      toast.show({
+        title: 'ID document not uploaded',
+        description: describeIdDocumentError(err),
+        variant: 'danger',
+      });
+    } finally {
+      setUploadingId(false);
+    }
+  };
+
   const unreadMessagesCount = messagesState.data?.length ?? 0;
 
   const completeness: DashboardCompleteness = computeProfileCompleteness({
@@ -918,8 +1017,18 @@ export const Dashboard: React.FC = () => {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, ease: EASE_REVEAL }}
     >
-      {/* Context banner for unverified accounts or admin pending review */}
-      <ContextBanner isVerified={isVerified} isAdmin={isAdmin} pendingCount={pendingCount} />
+      {/* Context banner for unverified accounts or admin pending review.
+          Hidden until the profile loads so verified members never see a
+          false "upload your ID" prompt. */}
+      {!authLoading && (
+        <ContextBanner
+          isVerified={isVerified}
+          isAdmin={isAdmin}
+          pendingCount={pendingCount}
+          needsIdDocument={needsIdDocument}
+          onUploadId={() => setIdModalOpen(true)}
+        />
+      )}
 
       {/* Greeting Header Row */}
       <GreetingRow greeting={greeting} firstName={firstName} college={college} />
@@ -1007,6 +1116,30 @@ export const Dashboard: React.FC = () => {
           isAdmin={isAdmin}
         />
       </section>
+
+      <Modal
+        open={idModalOpen}
+        onClose={closeIdModal}
+        title="Upload your ID document"
+        subtitle="A college admin reviews this to approve your account."
+        footer={
+          <>
+            <Button variant="plain" onClick={closeIdModal} disabled={uploadingId}>
+              Cancel
+            </Button>
+            <Button onClick={handleUploadId} loading={uploadingId} disabled={!idFile}>
+              Upload document
+            </Button>
+          </>
+        }
+      >
+        <IdDocumentUpload
+          file={idFile}
+          onFileChange={onIdFileChange}
+          disabled={uploadingId}
+          inputId="dashboard-id-document"
+        />
+      </Modal>
     </motion.main>
   );
 };

@@ -1,0 +1,217 @@
+/* Team Section — Liquid Glass, no Tailwind, CSS Modules */
+
+/* ---- Section ---- */
+.section {
+  position: relative;
+  isolation: isolate;
+  padding: 96px 0;
+  overflow: hidden;
+}
+
+.container {
+  max-width: calc(100vw - 64px);
+  margin: 0 auto;
+  padding: 0 32px;
+}
+
+/* ---- Header ---- */
+.header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  text-align: center;
+  margin-bottom: 48px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 100px;
+  font-weight: 600;
+  font-size: 11px;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  color: #1D1D1F;
+}
+
+.title {
+  font: 28px/34px 'SF Pro Text', '-apple-system, BlinkMacSystemFont', sans-serif;
+  font-weight: 700;
+  color: #1D1D1F;
+  margin: 0;
+}
+
+/* ---- Grid ---- */
+.grid {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: 1fr;
+
+  @media (min-width: 640px) {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  @media (min-width: 1024px) {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* ---- Member Card ---- */
+.card {
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 28px;
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  padding: 32px 0;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease;
+  cursor: default;
+}
+
+.card:hover {
+  border-color: rgb(0 113 227 / 40%);
+}
+
+/* ---- Image Shape ---- */
+.imgWrapper {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  margin-bottom: 16px;
+}
+
+.img {
+  width: 100%;
+  height: 100%;
+  border-radius: 28px;
+  object-fit: cover;
+  transition:
+    filter 150ms ease,
+    transform 150ms ease;
+  will-change: filter, transform;
+}
+
+/* Image-Specific Shapes */
+.img--squircle {
+  /* Raunak — rounded square / squircle */
+  border-radius: 30%;
+}
+
+.img--arch {
+  /* Bhavya — arch (rounded top, flat bottom) */
+  border-radius: 50% 50% 0 0;
+}
+
+.img--circle {
+  /* Aarav — perfect circle */
+  border-radius: 50%;
+}
+
+.img--blob {
+  /* Sneha — flower/blob shape */
+  clip-path: polygon(
+    25% 0%,
+    75% 0%,
+    100% 22%,
+    100% 78%,
+    75% 100%,
+    25% 100%,
+    0% 78%,
+    0% 22%
+  );
+}
+
+/* ---- Hover: grayscale effect ---- */
+.card:hover .img {
+  filter: grayscale(0%);
+}
+
+.card:not(:hover) .img {
+  filter: grayscale(100%);
+}
+
+/* ---- Info ---- */
+.info {
+  text-align: center;
+  padding-top: 16px;
+}
+
+.name {
+  font: 20px/28px 'SF Pro Text', '-apple-system, BlinkMacSystemFont', sans-serif;
+  font-weight: 500;
+  color: #1D1D1F;
+  margin: 8px 0 0;
+}
+
+.role {
+  font: 14px/1.5 'SF Pro Text', '-apple-system, BlinkMacSystemFont', sans-serif;
+  color: #6E6E73;
+  margin: 0;
+}
+
+/* ---- Socials ---- */
+.socials {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  margin-top: 24px;
+}
+
+.socialLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  color: #1D1D1F;
+  transition:
+    background 150ms ease,
+    color 150ms ease;
+}
+
+.socialLink:hover {
+  background: rgb(0 113 227 / 25%);
+  color: #0071E3;
+}
+
+.socialIcon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.75;
+}
+
+.socialLabel {
+  font: 11px/1 'SF Pro Text', sans-serif;
+  color: #6E6E73;
+  margin-left: 4px;
+}
+
+/* ---- Fallback: no backdrop-filter support ---- */
+@supports not (backdrop-filter: blur(24px)) {
+  .section {
+    background: #0B0B0F;
+  }
+  .container,
+  .card,
+  .pill,
+  .socialLink {
+    background: transparent;
+    border: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

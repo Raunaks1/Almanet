@@ -126,6 +126,12 @@
   --tint-amber-border: rgba(245, 158, 11, 0.2);
   --tint-amber-text: #ea580c;
 
+  /* ─── Team portrait shape backdrops ─── */
+  --team-tint-1: #4b3fff;
+  --team-tint-2: #f4b886;
+  --team-tint-3: #f4f08e;
+  --team-tint-4: #6fc3f7;
+
   /* ─── Spacing: 4px grid ─── */
   --space-1: 4px;
   --space-2: 8px;
@@ -332,6 +338,12 @@
   --tint-amber-bg: rgba(245, 158, 11, 0.15);
   --tint-amber-border: rgba(245, 158, 11, 0.25);
   --tint-amber-text: #ff9f0a;
+
+  /* ─── Team portrait shape backdrops ─── */
+  --team-tint-1: #4b3fff;
+  --team-tint-2: #f4b886;
+  --team-tint-3: #f4f08e;
+  --team-tint-4: #6fc3f7;
 }
 
 /* Same dark set for users who follow the OS while theme = "system". */
@@ -458,6 +470,12 @@
     --tint-amber-bg: rgba(245, 158, 11, 0.15);
     --tint-amber-border: rgba(245, 158, 11, 0.25);
     --tint-amber-text: #ff9f0a;
+
+    /* ─── Team portrait shape backdrops ─── */
+    --team-tint-1: #4b3fff;
+    --team-tint-2: #f4b886;
+    --team-tint-3: #f4f08e;
+    --team-tint-4: #6fc3f7;
   }
 }
 

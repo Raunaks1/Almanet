@@ -101,6 +101,13 @@
 }
 .detail strong { color: var(--text-3); font-weight: 600; }
 
+.docControl {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .docLink {
   display: inline-flex;
   align-items: center;
@@ -114,8 +121,81 @@
   font: var(--type-caption);
   font-weight: 600;
   text-decoration: none;
+  cursor: pointer;
 }
-.docLink:hover { background: var(--surface-2); }
+.docLink:hover:not(:disabled) { background: var(--surface-2); }
+.docLink:disabled { opacity: 0.7; cursor: progress; }
+
+.docMissing {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px dashed var(--border);
+  color: var(--text-3);
+  font: var(--type-caption);
+  font-weight: 600;
+}
+
+.docError {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font: var(--type-caption);
+  color: var(--danger);
+}
+
+.docRetry {
+  border: none;
+  background: none;
+  padding: 0;
+  font: var(--type-caption);
+  font-weight: 700;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.docFallback {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font: var(--type-caption);
+}
+.docFallbackLink {
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: underline;
+}
+.docFallbackCopy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: var(--type-caption);
+  font-weight: 600;
+  cursor: pointer;
+}
+.docFallbackCopy:hover { background: var(--surface-2); }
+.docFallbackHint { color: var(--text-3); }
+
+.spin {
+  animation: docSpin 0.9s linear infinite;
+}
+@keyframes docSpin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin { animation: none; }
+}
 
 .actions {
   position: relative;

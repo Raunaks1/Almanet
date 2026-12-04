@@ -70,9 +70,8 @@ const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
   {
     title: 'Company',
     links: [
-      { label: 'About', to: '/about' },
+      { label: 'Our Team', to: '/about' },
       { label: 'Contact', to: '/contact' },
-      { label: 'Report an issue', to: '/contact' },
     ],
   },
   {

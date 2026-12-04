@@ -12,6 +12,12 @@ import {
   X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import {
+  describeIdDocumentError,
+  saveIdDocumentPath,
+  uploadIdDocument,
+  validateIdDocument,
+} from '../lib/idDocuments';
 import { COLLEGE_NAMES, getBranchesForCollege } from '../lib/colleges';
 import { DURATION, EASE_REVEAL } from '../lib/motion';
 import { cx } from '../components/ui/internal';
@@ -83,6 +89,40 @@ const Auth: React.FC = () => {
   const [idDrag, setIdDrag] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
 
+  /**
+   * Uploads the selected ID file for a signed-in member.
+   * Never throws: registration/sign-in must keep working even if storage is
+   * not configured yet (bucket/column missing).
+   */
+  const uploadSelectedIdDocument = async (userId: string): Promise<boolean> => {
+    if (!idDocument) return false;
+    const validationError = validateIdDocument(idDocument);
+    if (validationError) {
+      toast.show({ title: 'ID document not uploaded', description: validationError, variant: 'warning' });
+      return false;
+    }
+    try {
+      const path = await uploadIdDocument(idDocument, userId);
+      await saveIdDocumentPath(userId, path);
+      setIdDocument(null);
+      if (idInputRef.current) idInputRef.current.value = '';
+      toast.show({
+        title: 'ID document uploaded',
+        description: 'Admins can now review it for verification.',
+        variant: 'success',
+      });
+      return true;
+    } catch (err) {
+      console.warn('ID document upload failed:', err instanceof Error ? err.message : err);
+      toast.show({
+        title: 'ID document not uploaded',
+        description: describeIdDocumentError(err),
+        variant: 'warning',
+      });
+      return false;
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -112,7 +152,7 @@ const Auth: React.FC = () => {
           }
         }
 
-        const { error: signUpError } = await supabase.auth.signUp({
+        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
           email,
           password,
           options: {
@@ -129,7 +169,27 @@ const Auth: React.FC = () => {
           },
         });
         if (signUpError) throw signUpError;
-        toast.show({ title: 'Registration successful!', description: 'Please check your email.', variant: 'success' });
+
+        // Upload the verification document while a session still exists.
+        // When email confirmation is enabled there is no session at sign-up,
+        // and a File cannot survive that redirect — the dashboard asks the
+        // member to upload again once they are signed in.
+        let idUploadedNow = false;
+        if (idDocument && userType !== 'admin' && signUpData.user && signUpData.session) {
+          idUploadedNow = await uploadSelectedIdDocument(signUpData.user.id);
+        }
+
+        toast.show({
+          title: 'Registration successful',
+          description:
+            userType !== 'admin' && !idUploadedNow
+              ? 'Your account is pending. Sign in and upload your ID document from the dashboard to start verification.'
+              : 'Your account is pending verification. An admin will review it shortly.',
+          variant: 'success',
+        });
+        // Never promise a deferred upload — the File is gone after navigation.
+        setIdDocument(null);
+        if (idInputRef.current) idInputRef.current.value = '';
         setMode('login');
         setRegisterStep(1);
       } else {
@@ -158,6 +218,21 @@ const Auth: React.FC = () => {
     }
   };
 
+  const onIdDocument = (file: File | null) => {
+    if (!file) {
+      setIdDocument(null);
+      return;
+    }
+    const problem = validateIdDocument(file);
+    if (problem) {
+      toast.show({ title: 'Cannot use that file', description: problem, variant: 'warning' });
+      setIdDocument(null);
+      if (idInputRef.current) idInputRef.current.value = '';
+      return;
+    }
+    setIdDocument(file);
+  };
+
   const strength = passwordStrength(password);
   const totalSteps = 3;
   const progress = (registerStep / totalSteps) * 100;
@@ -181,6 +256,9 @@ const Auth: React.FC = () => {
     setMode('login');
     setError(null);
     setPassword('');
+    // Abandoning registration discards the pending verification file.
+    setIdDocument(null);
+    if (idInputRef.current) idInputRef.current.value = '';
   };
 
   // Focus the first field and scroll the card into view when the mode switches.
@@ -536,8 +614,7 @@ const Auth: React.FC = () => {
                         onDrop={(e) => {
                           e.preventDefault();
                           setIdDrag(false);
-                          const file = e.dataTransfer.files?.[0] ?? null;
-                          if (file) setIdDocument(file);
+                          onIdDocument(e.dataTransfer.files?.[0] ?? null);
                         }}
                       >
                         <input
@@ -545,8 +622,8 @@ const Auth: React.FC = () => {
                           type="file"
                           id="idDocument"
                           className={styles.dropzoneInput}
-                          accept=".pdf,.jpg,.jpeg,.png"
-                          onChange={(e) => setIdDocument(e.target.files ? e.target.files[0] : null)}
+                          accept=".pdf,.jpg,.jpeg,.png,.webp"
+                          onChange={(e) => onIdDocument(e.target.files?.[0] ?? null)}
                           required={mode === 'register'}
                           aria-label="Upload ID or certificate"
                         />

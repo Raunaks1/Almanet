@@ -32,6 +32,8 @@ export interface UserProfile {
   years_of_experience?: number;
   mission_statement?: string;
   avatar_url?: string;
+  /** Storage path in the private `id-documents` bucket (admins only). */
+  id_document_url?: string;
 }
 
 const industries = ['Software Engineering', 'Data Science', 'Product Management', 'Design', 'Finance'];

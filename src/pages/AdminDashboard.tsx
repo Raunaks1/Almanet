@@ -1,12 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Building, CheckCircle, ExternalLink, GraduationCap, Mail, XCircle } from 'lucide-react';
+import { Building, CheckCircle, Copy, ExternalLink, FileText, GraduationCap, Loader2, Mail, XCircle } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { createIdDocumentSignedUrl, describeIdDocumentError } from '../lib/idDocuments';
 import type { UserProfile } from './Directory';
 import { PageHeader } from '../components/shell/PageHeader';
 import { Avatar, Badge, EmptyState, Skeleton, useToast } from '../components/ui';
 import { DURATION, EASE_REVEAL, SPRING } from '../lib/motion';
 import styles from './AdminDashboard.module.css';
+
+type DocStatus = { state: 'loading' } | { state: 'error'; message: string };
 
 const formatSubmitted = (value?: string) => {
   if (!value) return '—';
@@ -19,6 +22,9 @@ const AdminDashboard: React.FC = () => {
   const [pendingUsers, setPendingUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [confirmingRejectId, setConfirmingRejectId] = useState<string | null>(null);
+  const [docStatus, setDocStatus] = useState<Record<string, DocStatus>>({});
+  const [docFallback, setDocFallback] = useState<{ userId: string; url: string } | null>(null);
+  const [viewerIsAdmin, setViewerIsAdmin] = useState(false);
   const toast = useToast();
   const reduced = useReducedMotion() ?? false;
 
@@ -26,19 +32,27 @@ const AdminDashboard: React.FC = () => {
     fetchPendingUsers();
   }, []);
 
+  // Signed fallback links are short-lived; drop them after 60 seconds.
+  useEffect(() => {
+    if (!docFallback) return;
+    const timer = window.setTimeout(() => setDocFallback(null), 60_000);
+    return () => window.clearTimeout(timer);
+  }, [docFallback]);
+
   // fetch logic: filter pending users by the admin's own college
   const fetchPendingUsers = async () => {
     setLoading(true);
 
-    // Determine the admin's college from their profile
+    // Determine the admin's college (and role) from their profile
     const { data: { session } } = await supabase.auth.getSession();
     let collegeFilter: string | null = null;
     if (session) {
       const { data: profile } = await supabase
         .from('profiles')
-        .select('college')
+        .select('college, user_type')
         .eq('id', session.user.id)
         .single();
+      setViewerIsAdmin(profile?.user_type === 'admin');
       if (profile?.college) {
         collegeFilter = profile.college;
       }
@@ -102,6 +116,82 @@ const AdminDashboard: React.FC = () => {
     }
   };
 
+  const setDocStatusFor = (id: string, status: DocStatus | null) => {
+    setDocStatus((prev) => {
+      const next = { ...prev };
+      if (status) next[id] = status;
+      else delete next[id];
+      return next;
+    });
+  };
+
+  // Opens the member's ID document in a NEW tab via a 60-second signed URL.
+  // Never navigates the current tab and never signs the admin out.
+  const openIdDocument = async (profile: UserProfile, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const path = profile.id_document_url;
+    if (!path) {
+      toast.show({
+        title: 'No ID uploaded',
+        description: 'This member has not uploaded a document.',
+        variant: 'warning',
+      });
+      return;
+    }
+
+    setDocFallback(null);
+    setDocStatusFor(profile.id, { state: 'loading' });
+
+    try {
+      // Double-check that the current viewer is an admin before signing a URL.
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        setDocStatusFor(profile.id, {
+          state: 'error',
+          message: 'Your session expired. Refresh the page and try again.',
+        });
+        return;
+      }
+      const { data: me, error: meError } = await supabase
+        .from('profiles')
+        .select('user_type')
+        .eq('id', session.user.id)
+        .single();
+      if (meError || me?.user_type !== 'admin') {
+        setDocStatusFor(profile.id, {
+          state: 'error',
+          message: 'You do not have permission to view this document.',
+        });
+        return;
+      }
+
+      const url = await createIdDocumentSignedUrl(path, 60);
+      const win = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!win) {
+        // Popup blocked: keep the signed URL on-screen for ~60 seconds only.
+        setDocFallback({ userId: profile.id, url });
+      }
+      setDocStatusFor(profile.id, null);
+    } catch (err) {
+      // Log only the error message — never the signed URL or tokens.
+      console.warn('ID document signed URL failed:', err instanceof Error ? err.message : err);
+      setDocStatusFor(profile.id, { state: 'error', message: describeIdDocumentError(err) });
+    }
+  };
+
+  const copyDocLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.show({
+        title: 'Link copied',
+        description: 'It expires in about a minute.',
+        variant: 'success',
+      });
+    } catch {
+      toast.show({ title: 'Could not copy the link', description: 'Select and copy it manually.', variant: 'danger' });
+    }
+  };
+
   const exitMotion = reduced
     ? { opacity: 0, transition: { duration: DURATION.fast } }
     : { opacity: 0, height: 0, marginBottom: 0, transition: { duration: DURATION.normal, ease: EASE_REVEAL } };
@@ -161,6 +251,7 @@ const AdminDashboard: React.FC = () => {
             {pendingUsers.map((user) => {
               const confirming = confirmingRejectId === user.id;
               const submitted = formatSubmitted((user as any).created_at);
+              const docState = docStatus[user.id];
               return (
                 <motion.div
                   key={user.id}
@@ -197,13 +288,68 @@ const AdminDashboard: React.FC = () => {
                           {user.email}
                         </span>
                         <span><strong>Submitted</strong> {submitted}</span>
-                        <span>
+                        <span className={styles.docControl}>
                           <strong>Document</strong>{' '}
-                          {/* Keep the "View Uploaded ID" link; styled as secondary button */}
-                          <a href="#" className={styles.docLink}>
-                            View Uploaded ID
-                            <ExternalLink size={13} strokeWidth={1.75} aria-hidden="true" />
-                          </a>
+                          {!viewerIsAdmin ? (
+                            <span className={styles.docMissing}>Restricted</span>
+                          ) : user.id_document_url ? (
+                            <button
+                              type="button"
+                              className={styles.docLink}
+                              onClick={(e) => openIdDocument(user, e)}
+                              aria-label={`View uploaded ID document for ${user.full_name}`}
+                              disabled={docState?.state === 'loading'}
+                              aria-busy={docState?.state === 'loading'}
+                            >
+                              {docState?.state === 'loading' ? (
+                                <>
+                                  <Loader2 size={13} strokeWidth={1.75} className={styles.spin} aria-hidden="true" />
+                                  Opening…
+                                </>
+                              ) : (
+                                <>
+                                  <FileText size={13} strokeWidth={1.75} aria-hidden="true" />
+                                  View document
+                                  <ExternalLink size={13} strokeWidth={1.75} aria-hidden="true" />
+                                </>
+                              )}
+                            </button>
+                          ) : (
+                            <span className={styles.docMissing}>No ID uploaded</span>
+                          )}
+                          {docState?.state === 'error' && (
+                            <span className={styles.docError} role="alert">
+                              {docState.message}
+                              <button
+                                type="button"
+                                className={styles.docRetry}
+                                onClick={(e) => openIdDocument(user, e)}
+                              >
+                                Retry
+                              </button>
+                            </span>
+                          )}
+                          {docFallback?.userId === user.id && (
+                            <span className={styles.docFallback}>
+                              <a
+                                href={docFallback.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={styles.docFallbackLink}
+                              >
+                                Open document
+                              </a>
+                              <button
+                                type="button"
+                                className={styles.docFallbackCopy}
+                                onClick={() => copyDocLink(docFallback.url)}
+                              >
+                                <Copy size={12} strokeWidth={1.75} aria-hidden="true" />
+                                Copy link
+                              </button>
+                              <span className={styles.docFallbackHint}>Link expires in about a minute</span>
+                            </span>
+                          )}
                         </span>
                       </div>
                     </div>
