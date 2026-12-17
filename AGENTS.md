@@ -70,8 +70,6 @@ away by the production build.
 - React Compiler is not enabled; don't add it without user sign-off (per README it hurts dev/build perf).
 
 ## Styling system (migration in progress)
-
-- **No Tailwind or any CSS/UI framework.** Plain CSS with CSS variables; CSS Modules are allowed. Inline styles only for truly dynamic values (e.g. computed positions).
 - New design tokens live in `src/styles/tokens.css`; reset and global rules in `src/styles/base.css`. Shared components live in `src/components/ui/` (each with a co-located CSS Module and a barrel `index.ts`). Page-level styles live next to the page.
 - Legacy variables in `src/index.css` (`--bg-primary`, `--brand-primary`, `.card`, `.btn`, `.input-field`) are still used by Profile, AdminDashboard and VerificationGate until they are redesigned. Keep them working by aliasing them to the new tokens. Remove them only once nothing references them.
 - Allowed new dependencies: `motion` (import from `motion/react`), `@fontsource-variable/inter`, `docx-preview` (PDF/DOCX document viewer). Ask before adding anything else.

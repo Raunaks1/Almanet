@@ -10,7 +10,14 @@ import {
   User,
 } from 'lucide-react';
 import { SPRING } from '../../lib/motion';
-import { fetchChannelsForUser } from '../../lib/chat';
+import {
+  fetchChannelsForUser,
+  markDeliveredOnLoadOnce,
+  normalizeMessageRow,
+  scheduleMarkDelivered,
+  subscribeToInboxDelivered,
+} from '../../lib/chat';
+import { onProfileUpdated } from '../../lib/profileAvatar';
 import { useAuth } from '../../lib/useAuth';
 import { supabase } from '../../lib/supabase';
 import { Modal } from '../ui';
@@ -292,12 +299,19 @@ export const AppShellFrame: React.FC<AppShellFrameProps> = ({ profile, unreadCha
  * existing useAuth hook and renders the shell around the nested routes.
  */
 export const AppShell: React.FC<{ unreadChats?: number }> = ({ unreadChats = 0 }) => {
-  const { user, profile, isVerified, userType } = useAuth();
+  const { user, profile, isVerified, userType, refreshProfile } = useAuth();
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const meta = user?.user_metadata ?? {};
   const name: string = profile?.full_name || meta.full_name || user?.email?.split('@')[0] || 'Your account';
-  const avatarUrl: string | null = profile?.avatar_url || meta.avatar_url || null;
+  // Once the profile row exists it is the source of truth: a removed photo
+  // must not fall back to the stale user_metadata copy.
+  const avatarUrl: string | null = profile ? (profile.avatar_url ?? null) : (meta.avatar_url ?? null);
   const isAdmin = userType === 'admin';
+
+  // The Profile page has no shared store; after a confirmed photo save it
+  // announces the change and the shell refetches its own profile so every
+  // consumer of this state updates without a reload.
+  useEffect(() => onProfileUpdated(() => { void refreshProfile(); }), [refreshProfile]);
 
   // Reuse the existing channels query (no new query) so the Chat sidebar badge
   // reflects the real unread count now that the top-right messages shortcut is gone.
@@ -309,6 +323,9 @@ export const AppShell: React.FC<{ unreadChats?: number }> = ({ unreadChats = 0 }
         const channels = await fetchChannelsForUser(user.id);
         if (mounted) {
           setUnreadCount(channels.reduce((sum, ch) => sum + (ch.unread_count || 0), 0));
+          // App-load delivered sweep: messages waiting in any channel count
+          // as delivered to me now that the app has received the list.
+          markDeliveredOnLoadOnce();
         }
       } catch {
         // Badge is visual-only; fail silently.
@@ -317,6 +334,32 @@ export const AppShell: React.FC<{ unreadChats?: number }> = ({ unreadChats = 0 }
     load();
     return () => {
       mounted = false;
+    };
+  }, [user?.id]);
+
+  // Live delivered marking for inserts in ANY of my channels while the app
+  // is open (batched per channel inside chat.ts). Also re-sweeps on reconnect.
+  useEffect(() => {
+    if (!user?.id) return;
+    const meId = user.id;
+    let hasSubscribed = false;
+    const channel = subscribeToInboxDelivered(
+      (row) => {
+        const incoming = normalizeMessageRow(row);
+        // Row content stays in memory only and is never logged.
+        if (incoming.sender_id && incoming.sender_id !== meId && incoming.channel_id) {
+          scheduleMarkDelivered(incoming.channel_id);
+        }
+      },
+      (status) => {
+        if (status === 'SUBSCRIBED') {
+          if (hasSubscribed) scheduleMarkDelivered(null, { immediate: true });
+          hasSubscribed = true;
+        }
+      },
+    );
+    return () => {
+      void supabase.removeChannel(channel);
     };
   }, [user?.id]);
 

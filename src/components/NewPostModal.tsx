@@ -55,7 +55,7 @@ export const NewPostModal: React.FC<NewPostModalProps> = ({
     >
       {/* headerExtra (author + category) moved into body; ui/Modal has no headerExtra */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-        <Avatar name={currentUser?.full_name || 'User'} size="sm" />
+        <Avatar name={currentUser?.full_name || 'User'} src={currentUser?.avatar_url} size="sm" alt="" />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ font: 'var(--type-subhead)', fontWeight: 600, color: 'var(--text)' }}>
             {currentUser?.full_name || 'User'}

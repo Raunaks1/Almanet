@@ -9,7 +9,20 @@ export interface AvatarProps {
   online?: boolean;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
+  /**
+   * Alt text for the image. Defaults to the name; pass "" when the name is
+   * already shown next to the avatar (the fallback initials become decorative).
+   */
+  alt?: string;
 }
+
+const SIZE_PX: Record<NonNullable<AvatarProps['size']>, number> = {
+  xs: 24,
+  sm: 32,
+  md: 40,
+  lg: 56,
+  xl: 80,
+};
 
 /* Pastel + ink pairs; bg uses brand pastels, ink is dark for ≥4.5:1. */
 const PAIRS: Array<[fill: string, ink: string]> = [
@@ -36,25 +49,35 @@ const initialsOf = (name: string) => {
 /**
  * Avatar with an image, an initials fallback (also used if the image
  * fails), and an optional presence dot in the palette's success color.
+ * The broken-image flag is tied to the URL, so a new avatar URL retries
+ * the image instead of staying stuck on initials.
  */
-export const Avatar: React.FC<AvatarProps> = ({ name, src, online, size = 'md', className }) => {
-  const [broken, setBroken] = useState(false);
-  const showImage = Boolean(src) && !broken;
+export const Avatar: React.FC<AvatarProps> = ({ name, src, online, size = 'md', className, alt }) => {
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
+  const showImage = Boolean(src) && brokenSrc !== src;
   const [fill, ink] = PAIRS[hash(name) % PAIRS.length];
+  const px = SIZE_PX[size];
+  const decorative = alt === '';
 
   return (
     <span className={cx(styles.avatar, styles[size], className)}>
       {showImage ? (
         <img
+          key={src ?? undefined}
           src={src ?? undefined}
-          alt={name}
-          onError={() => setBroken(true)}
+          alt={alt ?? name}
+          width={px}
+          height={px}
+          loading="lazy"
+          decoding="async"
+          onError={() => setBrokenSrc(src ?? null)}
           className={styles.image}
         />
       ) : (
         <span
-          role="img"
-          aria-label={name}
+          role={decorative ? undefined : 'img'}
+          aria-label={decorative ? undefined : name}
+          aria-hidden={decorative ? true : undefined}
           className={styles.fallback}
           style={{ background: fill, color: ink }}
         >

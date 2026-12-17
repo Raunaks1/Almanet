@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -18,6 +18,14 @@ import {
   uploadIdDocument,
   validateIdDocument,
 } from '../lib/idDocuments';
+import {
+  AVATAR_BUCKET,
+  avatarStoragePath,
+  notifyProfileUpdated,
+  processAvatarImage,
+  storagePathFromAvatarUrl,
+  validateAvatarFile,
+} from '../lib/profileAvatar';
 import type { UserProfile } from './Directory';
 import { COLLEGE_NAMES, getBranchesForCollege } from '../lib/colleges';
 import { DURATION, EASE_REVEAL } from '../lib/motion';
@@ -46,6 +54,17 @@ const VISIBILITY_OPTIONS = [
   { value: 'alumni-only', label: 'Alumni only' },
 ];
 
+/**
+ * Columns the edit form may write. Everything else on the profile row
+ * (id, email, created_at, verification fields, avatar_url, id_document_url)
+ * is handled separately or never sent.
+ */
+const EDITABLE_PROFILE_KEYS = [
+  'full_name', 'bio', 'visibility', 'location', 'phone', 'linkedin', 'twitter',
+  'college', 'graduation_year', 'degree', 'branch', 'industry', 'employer',
+  'job_title', 'years_of_experience', 'mission_statement', 'skills',
+] as const;
+
 const Profile: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -65,6 +84,11 @@ const Profile: React.FC = () => {
   // Profile photo state
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarProcessing, setAvatarProcessing] = useState(false);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [removeAvatarOpen, setRemoveAvatarOpen] = useState(false);
+  const [removingAvatar, setRemovingAvatar] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   // Verification document state
@@ -75,6 +99,21 @@ const Profile: React.FC = () => {
   const [deleting, setDeleting] = useState(false);
   const [skillDraft, setSkillDraft] = useState('');
 
+  // Re-fetches the profile row without touching the loading skeleton; used
+  // after a save so the page shows server truth (and by the initial load).
+  const loadProfile = useCallback(async () => {
+    if (!id) return;
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', id)
+      .single();
+    if (!error && data) {
+      setProfile(data as UserProfile);
+      setEditForm(data as UserProfile);
+    }
+  }, [id]);
+
   useEffect(() => {
     const fetchProfileAndUser = async () => {
       setLoading(true);
@@ -82,25 +121,18 @@ const Profile: React.FC = () => {
       // Get current logged-in user
       const { data: { session } } = await supabase.auth.getSession();
       setCurrentUser(session?.user || null);
-
-      if (!id) return;
-
-      // Fetch profile
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', id)
-        .single();
-
-      if (!error && data) {
-        setProfile(data as UserProfile);
-        setEditForm(data as UserProfile);
-      }
+      await loadProfile();
       setLoading(false);
     };
 
     fetchProfileAndUser();
-  }, [id]);
+  }, [loadProfile]);
+
+  // Object URLs for the local preview must be released when replaced/unmounted.
+  useEffect(() => {
+    if (!avatarPreview) return;
+    return () => URL.revokeObjectURL(avatarPreview);
+  }, [avatarPreview]);
 
   const isOwnProfile = currentUser && profile && currentUser.id === profile.id;
 
@@ -123,30 +155,145 @@ const Profile: React.FC = () => {
     setIdDocFile(file);
   };
 
+  /* ─── Profile photo ─── */
+
+  const handleAvatarFile = async (file: File | null) => {
+    setAvatarError(null);
+    if (!file) return;
+
+    const problem = validateAvatarFile(file);
+    if (problem) {
+      setAvatarError(problem);
+      toast.show({ title: 'Cannot use that photo', description: problem, variant: 'warning' });
+      return;
+    }
+
+    setAvatarProcessing(true);
+    try {
+      // Center-crop + 512x512 WebP (JPEG fallback), metadata stripped.
+      const processed = await processAvatarImage(file);
+      setAvatarFile(processed);
+      setAvatarPreview(URL.createObjectURL(processed));
+    } catch {
+      setAvatarError('That file isn’t a readable image. Try a JPEG, PNG or WebP photo.');
+      toast.show({ title: 'Cannot use that photo', description: 'Choose a valid JPEG, PNG or WebP image.', variant: 'warning' });
+    } finally {
+      setAvatarProcessing(false);
+    }
+  };
+
+  /**
+   * Uploads the new photo, then writes ONLY avatar_url (verified: exactly one
+   * row must come back). Previous file is deleted afterwards (best effort).
+   * Returns false and shows an error when anything fails.
+   */
+  const saveAvatarPhoto = async (file: File): Promise<boolean> => {
+    if (!profile || !currentUser) return false;
+    setAvatarError(null);
+    setAvatarUploading(true);
+    const path = avatarStoragePath(currentUser.id, file);
+
+    try {
+      const { error: uploadError } = await supabase.storage
+        .from(AVATAR_BUCKET)
+        .upload(path, file, { contentType: file.type, upsert: false, cacheControl: '3600' });
+      if (uploadError) throw uploadError;
+
+      const { data: urlData } = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(path);
+      const avatarUrl = urlData.publicUrl;
+
+      const { data: rows, error: updateError } = await supabase
+        .from('profiles')
+        .update({ avatar_url: avatarUrl })
+        .eq('id', currentUser.id)
+        .select('id, avatar_url');
+      if (updateError) throw updateError;
+      if (!rows || rows.length !== 1) throw new Error('avatar-not-saved');
+
+      // Cleanup of the previous file is best effort and never blocks the save.
+      const previousPath = storagePathFromAvatarUrl(profile.avatar_url);
+      if (previousPath && previousPath !== path) {
+        void supabase.storage.from(AVATAR_BUCKET).remove([previousPath]).then(({ error }) => {
+          if (error) console.warn('Old avatar cleanup failed:', error.message);
+        });
+      }
+
+      setProfile((prev) => (prev ? { ...prev, avatar_url: avatarUrl } : prev));
+      setEditForm((prev) => ({ ...prev, avatar_url: avatarUrl }));
+      setAvatarFile(null);
+      setAvatarPreview(null);
+      notifyProfileUpdated({ avatar_url: avatarUrl });
+      return true;
+    } catch (err) {
+      // Remove the orphaned upload (harmless if the upload itself failed).
+      void supabase.storage.from(AVATAR_BUCKET).remove([path]);
+      console.error('Avatar save failed:', err instanceof Error ? err.message : err);
+      setAvatarError('Couldn’t save your photo. Check your connection and try again.');
+      toast.show({
+        title: 'Couldn’t save your photo',
+        description: 'The photo was not saved. Please try again.',
+        variant: 'danger',
+      });
+      return false;
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
+
+  const retryAvatarSave = async () => {
+    if (!avatarFile) return;
+    const saved = await saveAvatarPhoto(avatarFile);
+    if (saved) {
+      toast.show({ title: 'Saved', description: 'Your profile photo has been updated.', variant: 'success' });
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!profile || !currentUser) return;
+    setRemovingAvatar(true);
+    try {
+      const { data: rows, error } = await supabase
+        .from('profiles')
+        .update({ avatar_url: null })
+        .eq('id', currentUser.id)
+        .select('id, avatar_url');
+      if (error) throw error;
+      if (!rows || rows.length !== 1) throw new Error('avatar-not-removed');
+
+      const path = storagePathFromAvatarUrl(profile.avatar_url);
+      if (path) void supabase.storage.from(AVATAR_BUCKET).remove([path]);
+
+      setProfile((prev) => (prev ? { ...prev, avatar_url: null } : prev));
+      setEditForm((prev) => ({ ...prev, avatar_url: undefined }));
+      setAvatarFile(null);
+      setAvatarPreview(null);
+      setAvatarError(null);
+      notifyProfileUpdated({ avatar_url: null });
+      setRemoveAvatarOpen(false);
+      toast.show({ title: 'Photo removed', description: 'Your initials will show instead.', variant: 'success' });
+    } catch (err) {
+      console.error('Avatar remove failed:', err instanceof Error ? err.message : err);
+      toast.show({ title: 'Couldn’t remove your photo', description: 'Please try again.', variant: 'danger' });
+    } finally {
+      setRemovingAvatar(false);
+    }
+  };
+
+  /* ─── Save the rest of the profile ─── */
+
   const handleSave = async () => {
     if (!profile) return;
     setIsSaving(true);
 
     try {
-      // Upload avatar if a new file was selected
-      let avatarUrl = editForm.avatar_url || null;
+      // 1. Photo first, as its own verified one-column update.
       if (avatarFile) {
-        const fileExt = avatarFile.name.split('.').pop();
-        const fileName = `${profile.id}-${Date.now()}.${fileExt}`;
-        const { data: uploadData, error: uploadError } = await supabase.storage
-          .from('avatars')
-          .upload(fileName, avatarFile, { upsert: true });
-        if (uploadError) {
-          console.warn('Avatar upload failed:', uploadError.message);
-        } else if (uploadData) {
-          const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(uploadData.path);
-          avatarUrl = urlData.publicUrl;
-        }
+        const saved = await saveAvatarPhoto(avatarFile);
+        if (!saved) return; // error already shown; keep the form open
       }
 
-      // Upload the verification document if a new file was selected.
-      // A failed upload must not discard the rest of the profile edits.
-      let idDocumentPath = editForm.id_document_url || profile.id_document_url || null;
+      // 2. Verification document (existing behaviour; failure is a warning).
+      let idDocumentPath: string | null = null;
       if (idDocFile) {
         try {
           idDocumentPath = await uploadIdDocument(idDocFile, profile.id);
@@ -157,28 +304,44 @@ const Profile: React.FC = () => {
             description: describeIdDocumentError(err),
             variant: 'warning',
           });
-          idDocumentPath = profile.id_document_url || null;
         }
       }
 
-      const updatedForm = { ...editForm, avatar_url: avatarUrl };
-      if (idDocumentPath) updatedForm.id_document_url = idDocumentPath;
+      // 3. Only the columns that actually changed (never id/email/created_at/
+      //    verification fields/avatar_url), so column-protecting triggers
+      //    cannot reset unrelated data.
+      const changed: Record<string, unknown> = {};
+      for (const key of EDITABLE_PROFILE_KEYS) {
+        const nextValue = (editForm as unknown as Record<string, unknown>)[key];
+        const prevValue = (profile as unknown as Record<string, unknown>)[key];
+        const same = Array.isArray(nextValue) || Array.isArray(prevValue)
+          ? ((nextValue as unknown[]) ?? []).join('|') === ((prevValue as unknown[]) ?? []).join('|')
+          : String(nextValue ?? '') === String(prevValue ?? '');
+        if (!same) changed[key] = nextValue;
+      }
+      if (idDocumentPath) changed.id_document_url = idDocumentPath;
 
-      const { error } = await supabase
-        .from('profiles')
-        .update(updatedForm)
-        .eq('id', profile.id);
+      if (Object.keys(changed).length > 0) {
+        const { data: updatedRows, error } = await supabase
+          .from('profiles')
+          .update(changed)
+          .eq('id', profile.id)
+          .select('id');
+        if (error) throw error;
+        // Supabase returns no error when RLS blocks an update; it updates 0 rows.
+        if (!updatedRows || updatedRows.length !== 1) throw new Error('profile-not-updated');
+      }
 
-      if (error) throw error;
-
-      setProfile(updatedForm as UserProfile);
+      setProfile((prev) => (prev ? { ...prev, ...changed } : prev));
       setIsEditing(false);
       setAvatarFile(null);
       setAvatarPreview(null);
       setIdDocFile(null);
-      toast.show({ title: 'Profile saved', variant: 'success' });
+      setAvatarError(null);
+      await loadProfile(); // refetch server truth on the Profile page
+      toast.show({ title: 'Saved', description: 'Your profile has been updated.', variant: 'success' });
     } catch (err) {
-      console.error('Error saving profile:', err);
+      console.error('Error saving profile:', err instanceof Error ? err.message : err);
       toast.show({ title: 'Could not save changes', description: 'Please try again.', variant: 'danger' });
     } finally {
       setIsSaving(false);
@@ -226,19 +389,15 @@ const Profile: React.FC = () => {
     if (!profile) return false;
     if (avatarFile) return true;
     if (idDocFile) return true;
-    const keys: Array<keyof UserProfile> = [
-      'full_name', 'bio', 'location', 'phone', 'linkedin', 'twitter', 'visibility',
-      'college', 'graduation_year', 'degree', 'branch', 'industry', 'employer',
-      'job_title', 'years_of_experience', 'mission_statement',
-    ];
-    for (const k of keys) {
-      const a = (editForm as any)[k] ?? '';
-      const b = (profile as any)[k] ?? '';
-      if (String(a) !== String(b)) return true;
+    for (const key of EDITABLE_PROFILE_KEYS) {
+      const a = (editForm as unknown as Record<string, unknown>)[key];
+      const b = (profile as unknown as Record<string, unknown>)[key];
+      const same = Array.isArray(a) || Array.isArray(b)
+        ? ((a as unknown[]) ?? []).join('|') === ((b as unknown[]) ?? []).join('|')
+        : String(a ?? '') === String(b ?? '');
+      if (!same) return true;
     }
-    const es = (editForm.skills ?? []).join('|');
-    const ps = (profile.skills ?? []).join('|');
-    return es !== ps || (editForm.avatar_url ?? '') !== (profile.avatar_url ?? '');
+    return false;
   }, [avatarFile, editForm, idDocFile, profile]);
 
   const cancelEdit = () => {
@@ -246,6 +405,7 @@ const Profile: React.FC = () => {
     setIsEditing(false);
     setAvatarFile(null);
     setAvatarPreview(null);
+    setAvatarError(null);
     setIdDocFile(null);
     setSkillDraft('');
   };
@@ -310,16 +470,22 @@ const Profile: React.FC = () => {
       <section className={styles.hero}>
         <div className={styles.heroInner}>
           <div className={styles.heroAvatarWrap}>
-            <Avatar name={editForm.full_name || profile.full_name} src={displayAvatar} size="xl" />
+            <Avatar name={editForm.full_name || profile.full_name} src={displayAvatar} size="xl" alt="" />
+            {(avatarProcessing || avatarUploading) && (
+              <span className={styles.avatarBusy} aria-hidden="true">
+                <span className={styles.avatarSpinner} />
+              </span>
+            )}
             {isEditing && isOwnProfile && profile.user_type !== 'admin' && (
               <>
                 <button
                   type="button"
                   className={styles.avatarEditBtn}
-                  aria-label="Change photo"
+                  aria-label="Change profile photo"
                   onClick={() => avatarInputRef.current?.click()}
+                  disabled={avatarProcessing || avatarUploading}
                 >
-                  <Camera size={15} strokeWidth={1.75} aria-hidden="true" />
+                  <Camera size={16} strokeWidth={1.75} aria-hidden="true" />
                 </button>
                 <input
                   ref={avatarInputRef}
@@ -328,14 +494,9 @@ const Profile: React.FC = () => {
                   style={{ display: 'none' }}
                   onChange={(e) => {
                     const file = e.target.files?.[0] || null;
-                    setAvatarFile(file);
-                    if (file) {
-                      const reader = new FileReader();
-                      reader.onloadend = () => setAvatarPreview(reader.result as string);
-                      reader.readAsDataURL(file);
-                    } else {
-                      setAvatarPreview(null);
-                    }
+                    // Reset so picking the same file again still fires onChange.
+                    e.target.value = '';
+                    void handleAvatarFile(file);
                   }}
                 />
               </>
@@ -386,13 +547,32 @@ const Profile: React.FC = () => {
                 type="button"
                 className={styles.avatarRemove}
                 onClick={() => {
-                  setAvatarFile(null);
-                  setAvatarPreview(null);
-                  setEditForm((prev) => ({ ...prev, avatar_url: undefined }));
+                  if (profile.avatar_url) {
+                    setRemoveAvatarOpen(true);
+                  } else {
+                    setAvatarFile(null);
+                    setAvatarPreview(null);
+                  }
                 }}
+                disabled={avatarProcessing || avatarUploading || removingAvatar}
               >
                 Remove photo
               </button>
+            )}
+            {isEditing && isOwnProfile && avatarError && (
+              <div className={styles.avatarError} role="alert">
+                <span>{avatarError}</span>
+                {avatarFile && (
+                  <button
+                    type="button"
+                    className={styles.avatarRetry}
+                    onClick={() => void retryAvatarSave()}
+                    disabled={avatarUploading}
+                  >
+                    Try again
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -756,7 +936,11 @@ const Profile: React.FC = () => {
               </p>
               <div className={styles.saveActions}>
                 <Button variant="secondary" onClick={cancelEdit} disabled={isSaving}>Cancel</Button>
-                <Button onClick={handleSave} loading={isSaving} disabled={!isDirty && !avatarFile}>
+                <Button
+                  onClick={handleSave}
+                  loading={isSaving}
+                  disabled={(!isDirty && !avatarFile) || avatarProcessing || avatarUploading}
+                >
                   Save changes
                 </Button>
               </div>
@@ -779,6 +963,23 @@ const Profile: React.FC = () => {
       >
         <p style={{ margin: 0, font: 'var(--type-subhead)', color: 'var(--text-2)' }}>
           If you’re sure, confirm below. You’ll be signed out and returned to the home page.
+        </p>
+      </Modal>
+
+      <Modal
+        open={removeAvatarOpen}
+        onClose={() => !removingAvatar && setRemoveAvatarOpen(false)}
+        title="Remove profile photo?"
+        subtitle="Your initials will show instead. You can upload a new photo anytime."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRemoveAvatarOpen(false)} disabled={removingAvatar}>Cancel</Button>
+            <Button variant="destructive" onClick={() => void handleRemoveAvatar()} loading={removingAvatar}>Remove photo</Button>
+          </>
+        }
+      >
+        <p style={{ margin: 0, font: 'var(--type-subhead)', color: 'var(--text-2)' }}>
+          The current photo is deleted from your profile and storage.
         </p>
       </Modal>
     </div>

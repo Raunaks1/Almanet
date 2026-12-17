@@ -1,0 +1,90 @@
+/* WhatsApp-style ticks — fixed 18x12 box so status changes never shift layout. */
+.ticks {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 12px;
+  flex: none;
+  color: var(--msg-tick-sent, #8e8e93);
+  transition: color 250ms ease;
+}
+
+.ticksRead {
+  color: var(--msg-tick-read, #4da3ff);
+}
+
+.ticksFailed {
+  color: var(--msg-tick-failed, #ff453a);
+}
+
+.svg {
+  display: block;
+  flex: none;
+}
+
+.tickEnter {
+  animation: msg-tick-slide-in 200ms ease-out;
+}
+
+.ticksPop {
+  animation: msg-tick-pop 250ms ease-out;
+  transform-origin: center;
+}
+
+.retryButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: var(--msg-tick-failed, #ff453a);
+  font: inherit;
+  cursor: pointer;
+}
+
+.retryButton:focus-visible {
+  outline: 3px solid var(--ring-color, rgb(0 113 227 / 0.4));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.retryLabel {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+@keyframes msg-tick-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes msg-tick-pop {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.15);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticks {
+    transition: none;
+  }
+  .tickEnter,
+  .ticksPop {
+    animation: none;
+  }
+}

@@ -737,6 +737,9 @@ const ProfileCard: React.FC<{
 }> = ({ fullName, degree, branch, gradYear, avatarUrl, verificationStatus, completeness, isAdmin }) => {
   const navigate = useNavigate();
   const initials = getInitials(fullName);
+  // Tied to the URL, so a new photo retries instead of sticking on initials.
+  const [brokenAvatarUrl, setBrokenAvatarUrl] = useState<string | null>(null);
+  const showAvatar = Boolean(avatarUrl) && brokenAvatarUrl !== avatarUrl;
 
   const subline = [degree, branch, gradYear ? `'${String(gradYear).slice(-2)}` : null]
     .filter(Boolean)
@@ -756,8 +759,14 @@ const ProfileCard: React.FC<{
 
       <div className={styles.profileInfo}>
         <div className={styles.profileAvatar}>
-          {avatarUrl ? (
-            <img src={avatarUrl} alt={fullName} className={styles.profileAvatarImg} />
+          {showAvatar ? (
+            <img
+              key={avatarUrl ?? undefined}
+              src={avatarUrl ?? undefined}
+              alt=""
+              className={styles.profileAvatarImg}
+              onError={() => setBrokenAvatarUrl(avatarUrl)}
+            />
           ) : (
             <span>{initials}</span>
           )}

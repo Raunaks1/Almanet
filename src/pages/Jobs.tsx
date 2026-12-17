@@ -473,7 +473,16 @@ const Jobs: React.FC = () => {
             initial={reduced ? undefined : 'hidden'}
             animate={reduced ? undefined : 'visible'}
           >
-          {filtered.map(({ job, analysis, analysisJob }) => (
+          {filtered.map(({ job, analysis, analysisJob }) => {
+            // `buildJobFromPost` drops author_id, so look the original post up.
+            const jobPost = jobs.find((j) => j.id === job.id);
+            // Permission: admins can moderate any post; everyone else only
+            // their own. When profile/session hasn't loaded yet, default to
+            // hiding the controls.
+            const canModify =
+              profile?.user_type === 'admin' ||
+              Boolean(currentUser?.id && jobPost?.author_id === currentUser.id);
+            return (
             <motion.article
               key={job.id}
               className={styles.card}
@@ -503,56 +512,58 @@ const Jobs: React.FC = () => {
                       >
                         <Star size={16} strokeWidth={1.75} className={styles.bookmarkIcon} aria-hidden="true" />
                       </button>
-                      <button
-                        type="button"
-                        aria-label="Edit job"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const jobPost = jobs.find((j) => j.id === job.id);
-                          if (jobPost) handleEditJob(jobPost);
-                        }}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          width: 32,
-                          height: 32,
-                          borderRadius: 8,
-                          border: '1px solid rgba(255 255 255 / 0.4)',
-                          background: 'rgba(255 255 255 / 0.55)',
-                          color: 'var(--text)',
-                          cursor: 'pointer',
-                          backdropFilter: 'blur(24px) saturate(180%)',
-                          marginLeft: 8,
-                        }}
-                      >
-                        <Edit2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Delete job"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const jobPost = jobs.find((j) => j.id === job.id);
-                          if (jobPost) handleDeleteJob(jobPost);
-                        }}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          width: 32,
-                          height: 32,
-                          borderRadius: 8,
-                          border: '1px solid rgba(255 255 255 / 0.4)',
-                          background: 'rgba(255 255 255 / 0.55)',
-                          color: 'var(--text)',
-                          cursor: 'pointer',
-                          backdropFilter: 'blur(24px) saturate(180%)',
-                          marginLeft: 8,
-                        }}
-                      >
-                        <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                      </button>
+                      {canModify && (
+                        <>
+                          <button
+                            type="button"
+                            aria-label="Edit job"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (jobPost) handleEditJob(jobPost);
+                            }}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              width: 32,
+                              height: 32,
+                              borderRadius: 8,
+                              border: '1px solid rgba(255 255 255 / 0.4)',
+                              background: 'rgba(255 255 255 / 0.55)',
+                              color: 'var(--text)',
+                              cursor: 'pointer',
+                              backdropFilter: 'blur(24px) saturate(180%)',
+                              marginLeft: 8,
+                            }}
+                          >
+                            <Edit2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Delete job"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (jobPost) handleDeleteJob(jobPost);
+                            }}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              width: 32,
+                              height: 32,
+                              borderRadius: 8,
+                              border: '1px solid rgba(255 255 255 / 0.4)',
+                              background: 'rgba(255 255 255 / 0.55)',
+                              color: 'var(--text)',
+                              cursor: 'pointer',
+                              backdropFilter: 'blur(24px) saturate(180%)',
+                              marginLeft: 8,
+                            }}
+                          >
+                            <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                   <div className={styles.metaStrip}>
@@ -675,7 +686,8 @@ const Jobs: React.FC = () => {
                 </div>
               </div>
             </motion.article>
-          ))}
+            );
+          })}
         </motion.div>
       </ErrorBoundary>
       )}

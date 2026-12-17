@@ -31,7 +31,7 @@ export interface UserProfile {
   job_title?: string;
   years_of_experience?: number;
   mission_statement?: string;
-  avatar_url?: string;
+  avatar_url?: string | null;
   /** Storage path in the private `id-documents` bucket (admins only). */
   id_document_url?: string;
 }

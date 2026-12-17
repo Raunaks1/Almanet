@@ -263,7 +263,7 @@ const AdminDashboard: React.FC = () => {
                   transition={reduced ? { duration: 0.12 } : SPRING}
                 >
                   <article className={styles.card}>
-                    <Avatar name={user.full_name} size="md" />
+                    <Avatar name={user.full_name} src={user.avatar_url ?? undefined} size="md" alt="" />
                     <div className={styles.body}>
                       <div className={styles.nameRow}>
                         <h3 className={styles.name}>{user.full_name}</h3>

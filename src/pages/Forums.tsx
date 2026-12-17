@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { MessageCircle, MessageSquare, Plus, MoreHorizontal, Trash2, Edit2 } from 'lucide-react';
+import { Eye, Heart, MessageCircle, MessageSquare, Plus, MoreHorizontal, Trash2, Edit2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import type { UserProfile } from './Directory';
 import { NewPostModal } from '../components/NewPostModal';
@@ -18,6 +18,7 @@ import {
 import { cx } from '../components/ui/internal';
 import { useMediaQuery } from '../components/ui/useMediaQuery';
 import { SPRING } from '../lib/motion';
+import { useForumEngagement } from '../lib/useForumEngagement';
 import styles from './Forums.module.css';
 
 export interface ForumPost {
@@ -28,7 +29,10 @@ export interface ForumPost {
   category: string;
   replies_count: number;
   created_at: string;
-  profiles?: { full_name: string };
+  /** Present once the engagement migration is applied. */
+  likes_count?: number;
+  views_count?: number;
+  profiles?: { full_name: string; avatar_url?: string | null };
 }
 
 const forumCategories = [
@@ -39,6 +43,14 @@ const forumCategories = [
   'Tech & Engineering',
   'Startups & Entrepreneurship',
 ];
+
+/** Compact counts above 999: 1.2K, 15K. */
+const formatCount = (value: number) => {
+  if (value < 1000) return String(value);
+  if (value < 10000) return `${(value / 1000).toFixed(1).replace(/\.0$/, '')}K`;
+  if (value < 1_000_000) return `${Math.round(value / 1000)}K`;
+  return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+};
 
 const timeAgo = (dateStr: string) => {
   const diffMs = Date.now() - new Date(dateStr).getTime();
@@ -70,6 +82,44 @@ const Forums: React.FC = () => {
   const toast = useToast();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const chipRowRef = useRef<HTMLDivElement>(null);
+  const feedRef = useRef<HTMLElement | null>(null);
+
+  // Likes + views: realtime via Supabase when the engagement schema exists,
+  // per-browser storage otherwise. See `src/lib/forumEngagement.ts`.
+  const handleEngagementError = useCallback(
+    (message: string) => {
+      toast.show({
+        title: 'Could not update engagement',
+        description: message,
+        variant: 'danger',
+      });
+    },
+    [toast],
+  );
+
+  // Reply counts arrive on the same `forum_posts` realtime stream.
+  const handleServerUpdate = useCallback(
+    (update: { postId: string; replies: number | null }) => {
+      if (update.replies === null) return;
+      const replies = update.replies;
+      setPosts((prev) => {
+        let changed = false;
+        const next = prev.map((post) => {
+          if (post.id !== update.postId || post.replies_count === replies) return post;
+          changed = true;
+          return { ...post, replies_count: replies };
+        });
+        return changed ? next : prev;
+      });
+    },
+    [],
+  );
+
+  const { engagement, toggleLike, registerView } = useForumEngagement(
+    posts,
+    currentUser?.id ?? null,
+    { onError: handleEngagementError, onServerUpdate: handleServerUpdate },
+  );
 
   const isHeaderButton = useMediaQuery('(min-width: 900px)');
   const isDesktop = useMediaQuery('(min-width: 1024px)');
@@ -100,7 +150,7 @@ const Forums: React.FC = () => {
 
     const { data, error } = await supabase
       .from('forum_posts')
-      .select('*, profiles:author_id(full_name)')
+      .select('*, profiles:author_id(full_name, avatar_url)')
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -161,13 +211,48 @@ const Forums: React.FC = () => {
     return () => window.removeEventListener('scroll', onScroll);
   }, [reduced, isHeaderButton]);
 
+  // Views are counted when a card is at least half visible. The hook dedupes
+  // per tab session, so scrolling back and forth is a no-op.
+  useEffect(() => {
+    const root = feedRef.current;
+    if (!root || loading) return;
+    const cards = Array.from(root.querySelectorAll<HTMLElement>('[data-post-id]'));
+    if (cards.length === 0) return;
+
+    if (typeof IntersectionObserver === 'undefined') {
+      for (const card of cards) {
+        const id = card.dataset.postId;
+        if (id) registerView(id);
+      }
+      return;
+    }
+
+    const seen = new Set<string>();
+    const observer = new IntersectionObserver(
+      (observed) => {
+        for (const entry of observed) {
+          if (!entry.isIntersecting) continue;
+          const id = (entry.target as HTMLElement).dataset.postId;
+          if (!id || seen.has(id)) continue;
+          seen.add(id);
+          registerView(id);
+          observer.unobserve(entry.target);
+        }
+      },
+      { threshold: 0.5 },
+    );
+
+    for (const card of cards) observer.observe(card);
+    return () => observer.disconnect();
+  }, [loading, posts, selectedCategory, batchName, registerView]);
+
   const handleCreatePost = async (title: string, content: string, category: string) => {
     if (!currentUser) return;
     try {
       const { error } = await supabase
         .from('forum_posts')
         .insert([{ title, content, category, author_id: currentUser.id }])
-        .select('*, profiles:author_id(full_name)')
+        .select('*, profiles:author_id(full_name, avatar_url)')
         .single();
 
       if (error) throw error;
@@ -324,7 +409,7 @@ const Forums: React.FC = () => {
           </nav>
         )}
 
-        <section className={styles.feed} aria-label="Posts">
+        <section className={styles.feed} aria-label="Posts" ref={feedRef}>
           {loading ? (
             Array.from({ length: 4 }, (_, i) => (
               <div key={i} className={styles.skelCard}>
@@ -382,15 +467,23 @@ const Forums: React.FC = () => {
             <div style={{ display: 'grid', gap: 12 }}>
               {filteredPosts.map((post) => {
                 const isAuthor = Boolean(currentUser && post.author_id === currentUser.id);
+                const likeState =
+                  engagement[post.id] ?? {
+                    liked: false,
+                    likes: Number(post.likes_count ?? 0) || 0,
+                    views: Number(post.views_count ?? 0) || 0,
+                    tick: 0,
+                  };
                 return (
                   <motion.article
                     key={post.id}
+                    data-post-id={post.id}
                     initial={{ opacity: 1 }}
                     whileInView={{ opacity: 1 }}
                   >
-                    <button type="button" className={styles.card}>
+                    <div className={styles.card}>
                       <div className={styles.cardTop}>
-                        <Avatar name={post.profiles?.full_name || 'User'} size="sm" />
+                        <Avatar name={post.profiles?.full_name || 'User'} src={post.profiles?.avatar_url ?? undefined} size="sm" alt="" />
                         <div className={styles.cardMeta}>
                           <div className={styles.author}>{post.profiles?.full_name || 'Unknown User'}</div>
                           <div className={styles.submeta}>{timeAgo(post.created_at)}</div>
@@ -421,12 +514,47 @@ const Forums: React.FC = () => {
                       <h3 className={styles.title}>{post.title}</h3>
                       <p className={styles.preview}>{post.content}</p>
                       <div className={styles.footer}>
-                        <span className={styles.replyCount}>
-                          <MessageCircle size={16} strokeWidth={1.75} aria-hidden="true" />
-                          {post.replies_count} replies
-                        </span>
+                        <button
+                          type="button"
+                          className={cx(styles.actionItem, likeState.liked && styles.actionItemLiked)}
+                          aria-pressed={likeState.liked}
+                          aria-label={`${likeState.liked ? 'Unlike' : 'Like'} post (${likeState.likes} ${
+                            likeState.likes === 1 ? 'like' : 'likes'
+                          })`}
+                          onClick={() => toggleLike(post.id)}
+                        >
+                          <motion.span
+                            key={likeState.tick}
+                            className={styles.actionIcon}
+                            aria-hidden="true"
+                            initial={likeState.tick === 0 || reduced ? false : { scale: 0.75 }}
+                            animate={{ scale: 1 }}
+                            transition={SPRING}
+                          >
+                            <Heart
+                              size={18}
+                              strokeWidth={1.75}
+                              fill={likeState.liked ? 'currentColor' : 'none'}
+                            />
+                          </motion.span>
+                          <span>{formatCount(likeState.likes)}</span>
+                        </button>
+                        <button type="button" className={styles.actionItem}>
+                          <MessageCircle size={18} strokeWidth={1.75} aria-hidden="true" />
+                          <span>
+                            {formatCount(post.replies_count)}{' '}
+                            {post.replies_count === 1 ? 'reply' : 'replies'}
+                          </span>
+                        </button>
+                        <button type="button" className={styles.actionItem}>
+                          <Eye size={18} strokeWidth={1.75} aria-hidden="true" />
+                          <span>
+                            {formatCount(likeState.views)}{' '}
+                            {likeState.views === 1 ? 'view' : 'views'}
+                          </span>
+                        </button>
                       </div>
-                    </button>
+                    </div>
                     {deletingPostId === post.id && (
                       <div className={styles.deleteConfirm}>
                         <span className={styles.deleteConfirmLabel}>

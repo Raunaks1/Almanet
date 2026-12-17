@@ -24,6 +24,10 @@ export interface MenuProps {
   triggerRef: React.RefObject<HTMLButtonElement | null> | null;
   items: MenuItem[];
   onClose: () => void;
+  /** Force the bottom-sheet presentation (e.g. touch long-press on a wide screen). */
+  forceSheet?: boolean;
+  /** Extra class applied to the bottom-sheet items only. */
+  sheetItemClassName?: string;
 }
 
 const MENU_MIN_WIDTH = 180;
@@ -48,6 +52,8 @@ export const Menu: React.FC<MenuProps> = ({
   triggerRef,
   items,
   onClose,
+  forceSheet = false,
+  sheetItemClassName,
 }) => {
   const [position, setPosition] = useState<{
     left: number;
@@ -58,7 +64,7 @@ export const Menu: React.FC<MenuProps> = ({
   const menuRef = useRef<HTMLDivElement>(null);
   const lastPosition = useRef<{ left: number; top: number; origin: string } | null>(null);
   const reduced = useReducedMotion();
-  const isMobile = window.innerWidth < MOBILE_BREAKPOINT;
+  const isMobile = forceSheet || window.innerWidth < MOBILE_BREAKPOINT;
 
   // Compute position on open; measure the mounted menu so clamping is accurate.
   useLayoutEffect(() => {
@@ -224,6 +230,7 @@ export const Menu: React.FC<MenuProps> = ({
               aria-disabled={item.disabled || undefined}
               className={cx(
                 styles.sheetItem,
+                sheetItemClassName,
                 item.destructive && styles.destructive,
                 index === focusedIndex && styles.focused,
               )}
