@@ -3,13 +3,11 @@ import { useAuth } from '../../lib/useAuth';
 import { buildJobSearchLinks } from '../../lib/jobSearchLinks';
 import styles from './ExploreOtherSites.module.css';
 
-const BREAKPOINT = 768;
-
 export interface ExploreOtherSitesProps {}
 
 export const ExploreOtherSites: React.FC<ExploreOtherSitesProps> = () => {
   const { profile } = useAuth();
-  const [expanded, setExpanded] = useState(typeof window !== 'undefined' && window.innerWidth >= BREAKPOINT);
+  const [expanded, setExpanded] = useState(false);
   const [role, setRole] = useState('');
   const [city, setCity] = useState('');
   const [fresher, setFresher] = useState(true);
@@ -40,21 +38,19 @@ export const ExploreOtherSites: React.FC<ExploreOtherSitesProps> = () => {
             Opens each site in a new tab with your search filled in.
           </p>
         </div>
-        {typeof window !== 'undefined' && window.innerWidth < BREAKPOINT && (
           <button
             type="button"
             className={styles.expandBtn}
             aria-expanded={expanded}
+            aria-controls="explore-search-fields"
             onClick={() => setExpanded((prev) => !prev)}
           >
             {expanded ? 'Hide sites' : 'Show sites'}
             <span className={styles.chevron} aria-hidden="true" />
           </button>
-        )}
       </div>
 
-      {expanded && (
-        <div className={styles.body}>
+        <div id="explore-search-fields" className={styles.body} data-expanded={expanded}>
           <div className={styles.field}>
             <label htmlFor="explore-role" className={styles.label}>
               Role or keywords
@@ -112,7 +108,6 @@ export const ExploreOtherSites: React.FC<ExploreOtherSitesProps> = () => {
             These links open other websites. Almanet is not affiliated with them.
           </p>
         </div>
-      )}
     </section>
   );
 };

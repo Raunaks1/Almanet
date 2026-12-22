@@ -26,6 +26,7 @@ export interface Job {
   location: string;
   postedAgo: string;
   summary: string[];
+  description?: string;
   requiredKeywords: RequiredKeyword[];
 }
 

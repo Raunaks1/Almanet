@@ -8,11 +8,11 @@
   background: var(--surface);
   border: 1px solid var(--hairline);
   box-shadow: var(--shadow-1);
-  overflow: hidden;
 }
 
 .header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -35,13 +35,13 @@
 }
 
 .subtitle {
-  margin: 0;
+  margin: 4px 0 0;
   font: var(--type-footnote);
   color: var(--text-2);
 }
 
 .expandBtn {
-  display: inline-flex;
+  display: none;
   align-items: center;
   gap: 8px;
   min-height: 44px;
@@ -112,19 +112,20 @@
 }
 
 .input::placeholder {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .input:focus {
   outline: 3px solid var(--ring-color);
   outline-offset: 1px;
-  border-color: var(--border);
+  border-color: var(--accent);
 }
 
 .checkboxRow {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: 44px;
 }
 
 .checkbox {
@@ -146,9 +147,9 @@
 }
 
 .actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(96px, calc((100% - 8px) / 2))), 1fr));
+  gap: 8px;
 }
 
 .siteLink {
@@ -157,17 +158,18 @@
   justify-content: center;
   gap: 8px;
   min-height: 44px;
-  padding: 0 16px;
-  border-radius: var(--radius-pill);
+  padding: 6px 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--hairline);
   background: var(--surface-2);
   color: var(--text);
-  font: var(--type-subhead);
+  font: var(--type-footnote);
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
-  flex-shrink: 0;
-  box-sizing: border-box;
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .siteLink:focus-visible {
@@ -177,29 +179,18 @@
 
 .siteLink:hover {
   background: var(--surface-3);
-  transform: translateY(-1px);
 }
 
 .note {
   margin: 0;
   font: var(--type-caption);
-  color: var(--text-3);
-  text-align: center;
+  color: var(--text-2);
 }
 
-/* Desktop: panel open by default, buttons wrap across available width */
-@media (min-width: 768px) {
-  .actions {
-    gap: 8px;
-  }
-  .siteLink {
-    flex: 1 1 150px;
-    max-width: 220px;
-  }
-}
-
-/* Mobile: single-column inputs, full-width stacked buttons */
+/* Keep the compact disclosure on mobile. */
 @media (max-width: 767px) {
+  .expandBtn { display: inline-flex; }
+  .body[data-expanded='false'] { display: none; }
   .card {
     border-radius: var(--radius-3);
   }
@@ -210,13 +201,8 @@
     padding: 0 16px 16px;
     gap: 10px;
   }
-  .actions {
-    gap: 8px;
-    flex-direction: column;
-  }
-  .siteLink {
-    width: 100%;
-    max-width: none;
-    justify-content: center;
-  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron { transition: none; }
 }

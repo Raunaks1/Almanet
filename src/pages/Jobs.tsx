@@ -3,10 +3,10 @@ import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowRight,
   Briefcase,
+  ChevronDown,
   Edit2,
   FileText,
   IndianRupee,
-  Info,
   MapPin,
   Plus,
   Search,
@@ -19,7 +19,6 @@ import { PageHeader } from '../components/shell/PageHeader';
 import { ResumePanel } from '../components/jobs/ResumePanel';
 import { OptimiseModal } from '../components/resume/OptimiseModal';
 import { analyzeResume, buildAnalysisJob, labelForScore, type AnalysisJob } from '../lib/resume/analyzeResume';
-import { ATSScoreBreakdown } from '../components/resume/ATSScoreBreakdown';
 import { useResumes } from '../lib/resume/useResumes';
 import { listStagger } from '../lib/motion';
 import { SAVED_JOBS_STORAGE_KEY } from '../data/jobBoardSeed';
@@ -35,7 +34,6 @@ import {
 import { ExploreOtherSites } from '../components/jobs/ExploreOtherSites';
 import { CompanyLogo } from '../components/jobs/CompanyLogo';
 import styles from './Jobs.module.css';
-import { cx } from '../components/ui/internal';
 
 export interface JobPost {
   id: string;
@@ -165,6 +163,7 @@ const Jobs: React.FC = () => {
   const [isApproved, setIsApproved] = useState(false);
   const [isNewJobModalOpen, setIsNewJobModalOpen] = useState(false);
   const [isEditJobModalOpen, setIsEditJobModalOpen] = useState(false);
+  const [isOptimiseModalOpen, setIsOptimiseModalOpen] = useState(false);
   const [jobToEdit, setJobToEdit] = useState<JobPost | null>(null);
   const [isResumePanelOpen, setIsResumePanelOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
@@ -173,8 +172,8 @@ const Jobs: React.FC = () => {
   const reduced = useReducedMotion() ?? false;
 
   const { activeResume } = useResumes();
-  const [isOptimiseModalOpen, setIsOptimiseModalOpen] = useState(false);
-  /** Single source of truth for the optimise modal. Snapshots the job at open time
+  const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(() => new Set());
+/** Single source of truth for the optimise modal. Snapshots the job at open time
    *  so the modal is never affected by list re-sorts, re-fetches, or active-resume changes. */
   const [optimise, setOptimise] = useState<{
     jobId: string;
@@ -352,6 +351,7 @@ const Jobs: React.FC = () => {
         actions={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Button
+              variant="tinted"
               iconLeft={<FileText size={16} strokeWidth={1.75} />}
               onClick={() => setIsResumePanelOpen(true)}
             >
@@ -368,6 +368,8 @@ const Jobs: React.FC = () => {
         }
       />
 
+      <div className={styles.jobsLayout}>
+      <div className={styles.listControls}>
       {activeResume && (
         <div className={styles.resumeSelectorBar}>
           <span className={styles.resumeSelectorLabel}>Scoring with:</span>
@@ -390,6 +392,7 @@ const Jobs: React.FC = () => {
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
+        <div className={styles.filterOptions}>
         <div className={styles.typeScroll}>
           <SegmentedControl
             aria-label="Job type"
@@ -408,10 +411,18 @@ const Jobs: React.FC = () => {
             size="sm"
           />
         </div>
+        </div>
+      </div>
+      <p className={styles.resultCount} role="status">
+        {loading ? 'Loading jobs…' : fetchError ? '' : `${filtered.length} ${filtered.length === 1 ? 'job' : 'jobs'} found`}
+      </p>
       </div>
 
-      <ExploreOtherSites />
+      <div className={styles.externalSearch}>
+        <ExploreOtherSites />
+      </div>
 
+      <div className={styles.jobResults}>
       {loading ? (
         <div className={styles.grid}>
           {Array.from({ length: 4 }, (_, i) => (
@@ -482,209 +493,158 @@ const Jobs: React.FC = () => {
             const canModify =
               profile?.user_type === 'admin' ||
               Boolean(currentUser?.id && jobPost?.author_id === currentUser.id);
+
+            // Description expansion state per job
+            const isDescriptionExpanded = expandedDescriptions.has(job.id);
+            const description = job.summary?.[0] || '';
+            const descriptionTooLong = description.length > 120 || description.split('\n').length > 3;
+
             return (
             <motion.article
               key={job.id}
-              className={styles.card}
+              className={styles.jobCard}
               variants={reduced ? undefined : listStagger().child}
               initial={reduced ? undefined : 'hidden'}
               animate={reduced ? undefined : 'visible'}
             >
-              <div className={styles.cardBody}>
-                {/* Left: Job Overview */}
-                <div className={styles.leftHalf}>
-                  <div className={styles.companyHeader}>
+              <div className={styles.jobMain}>
+                {/* Header Row */}
+                <div className={styles.jobHeader}>
+                  {/* Left side: Company logo + Title + Company name */}
+                  <div className={styles.logoContainer}>
                     <CompanyLogo company={job.company} size={48} />
-                    <div className={styles.jobInfo}>
+                    <div>
                       <h3 className={styles.jobTitle}>{job.title}</h3>
-                      <p className={styles.jobCompany}>{job.company}</p>
-                      <button
-                        type="button"
-                        className={cx(
-                          styles.bookmarkBtn,
-                          savedJobs.has(job.id) && styles.bookmarkBtnActive,
-                        )}
-                        aria-label={savedJobs.has(job.id) ? 'Unsave job' : 'Save job'}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleToggleSaved(job.id);
-                        }}
-                      >
-                        <Star size={16} strokeWidth={1.75} className={styles.bookmarkIcon} aria-hidden="true" />
-                      </button>
-                      {canModify && (
-                        <>
-                          <button
-                            type="button"
-                            aria-label="Edit job"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (jobPost) handleEditJob(jobPost);
-                            }}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              width: 32,
-                              height: 32,
-                              borderRadius: 8,
-                              border: '1px solid rgba(255 255 255 / 0.4)',
-                              background: 'rgba(255 255 255 / 0.55)',
-                              color: 'var(--text)',
-                              cursor: 'pointer',
-                              backdropFilter: 'blur(24px) saturate(180%)',
-                              marginLeft: 8,
-                            }}
-                          >
-                            <Edit2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="Delete job"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (jobPost) handleDeleteJob(jobPost);
-                            }}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              width: 32,
-                              height: 32,
-                              borderRadius: 8,
-                              border: '1px solid rgba(255 255 255 / 0.4)',
-                              background: 'rgba(255 255 255 / 0.55)',
-                              color: 'var(--text)',
-                              cursor: 'pointer',
-                              backdropFilter: 'blur(24px) saturate(180%)',
-                              marginLeft: 8,
-                            }}
-                          >
-                            <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                          </button>
-                        </>
-                      )}
+                      <p className={styles.companyName}>{job.company}</p>
                     </div>
                   </div>
-                  <div className={styles.metaStrip}>
-                    <div className={styles.metaItem}>
-                      <Briefcase size={14} strokeWidth={1.75} className={styles.metaIcon} aria-hidden="true" />
-                      <span>{job.experience}</span>
-                    </div>
-                    <div className={styles.metaItem}>
-                      <IndianRupee size={14} strokeWidth={1.75} className={styles.metaIcon} aria-hidden="true" />
-                      <span>{job.salary}</span>
-                    </div>
-                    <div className={styles.metaItem}>
-                      <MapPin size={14} strokeWidth={1.75} className={styles.metaIcon} aria-hidden="true" />
-                      <span>{job.location}</span>
-                    </div>
+
+                  {/* Right side: Bookmark, Edit, Delete as horizontal row */}
+                  <div className={styles.actionButtons}>
+                    <button
+                      type="button"
+                      className={styles.actionBtn}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleSaved(job.id);
+                      }}
+                      aria-label={savedJobs.has(job.id) ? 'Unsave job' : 'Save job'}
+                      aria-pressed={savedJobs.has(job.id)}
+                    >
+                      <Star size={14} strokeWidth={1.75} className={styles.bookmarkIcon} aria-hidden="true" />
+                    </button>
+                    {canModify && (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.actionBtn}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (jobPost) handleEditJob(jobPost);
+                          }}
+                          aria-label="Edit job"
+                        >
+                          <Edit2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.actionBtn}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (jobPost) handleDeleteJob(jobPost);
+                          }}
+                          aria-label="Delete job"
+                        >
+                          <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
                   </div>
-                  <div className={styles.summary}>
-                    <ul className={styles.summaryList}>
-                      {job.summary.map((line, i) => (
-                        <li key={i} className={styles.summaryItem}>{line}</li>
-                      ))}
-                    </ul>
-                  </div>
-                  <span className={styles.posted}>{job.postedAgo}</span>
                 </div>
 
-                {/* Right: Match Evaluation */}
-                <div className={styles.rightHalf}>
-                  <div className={styles.matchCard}>
-                    {analysis ? (
-                      <>
-                        <div className={styles.ringWrapper}>
-                          <svg
-                            className={styles.ringSvg}
-                            viewBox="0 0 88 88"
-                            aria-label={`Match score: ${analysis.score}%`}
-                            role="img"
-                          >
-                            <circle
-                              className={styles.ringTrack}
-                              cx="44"
-                              cy="44"
-                              r="36"
-                              stroke="rgba(255,255,255,0.08)"
-                              strokeWidth="8"
-                              fill="none"
-                            />
-                            <circle
-                              className={styles.ringProgress}
-                              cx="44"
-                              cy="44"
-                              r="36"
-                              stroke={
-                                analysis.score >= 70 ? '#10B981' : analysis.score >= 40 ? '#F59E0B' : '#EF4444'
-                              }
-                              strokeWidth="8"
-                              fill="none"
-                              strokeLinecap="round"
-                              style={{
-                                strokeDasharray: 2 * Math.PI * 36,
-                                strokeDashoffset:
-                                  2 * Math.PI * 36 - (analysis.score / 100) * (2 * Math.PI * 36),
-                                transition: reduced ? 'none' : 'stroke-dashoffset 0.6s ease',
-                              }}
-                            />
-                            <text
-                              x="50%"
-                              y="50%"
-                              className={styles.ringText}
-                              textAnchor="middle"
-                              dominantBaseline="central"
-                              fill="var(--text)"
-                              fontSize="15"
-                              fontWeight="700"
-                            >
-                              {analysis.score}%
-                            </text>
-                          </svg>
-                          <span className={styles.matchLabel}>{labelForScore(analysis.score)}</span>
-                          <span className={styles.atsNote}>ATS match (estimate)</span>
-                          
-                          {/* ATS Score Breakdown Toggle */}
-                          <ATSScoreBreakdown
-                            analysis={analysis}
-                            trigger={(
-                              <button
-                                type="button"
-                                className={styles.breakdownTrigger}
-                                aria-label={`ATS breakdown for ${job.title}`}
-                              >
-                                <Info size={13} strokeWidth={1.75} aria-hidden="true" />
-                                <span>What's this?</span>
-                              </button>
-                            )}
-                          />
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <span className={styles.noResumeText}>Upload your resume to see your match</span>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => setIsResumePanelOpen(true)}
-                        >
-                          My resume
-                        </Button>
-                      </>
-                    )}
-                    {analysis && (
-                      <Button
-                        fullWidth
-                        onClick={() => handleOptimise(analysisJob, job.id)}
-                        className={styles.optimiseBtn}
-                      >
-                        Optimise <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
-                      </Button>
-                    )}
-                  </div>
+                {/* Metadata Row */}
+                <div className={styles.metadataRow}>
+                  {job.experience && job.experience !== 'Not specified' && <div className={styles.metaPill}>
+                    <Briefcase size={13} strokeWidth={1.75} className={styles.metaIcon} aria-hidden="true" />
+                    {job.experience}
+                  </div>}
+                  {job.salary && job.salary !== 'Not disclosed' && <div className={styles.metaPill}>
+                    <IndianRupee size={13} strokeWidth={1.75} className={styles.metaIcon} aria-hidden="true" />
+                    {job.salary}
+                  </div>}
+                  {job.location && job.location !== 'Not specified' && <div className={styles.metaPill}>
+                    <MapPin size={13} strokeWidth={1.75} className={styles.metaIcon} aria-hidden="true" />
+                    {job.location}
+                  </div>}
+                  {job.type && (
+                    <div className={styles.metaPill}>
+                      <Briefcase size={13} strokeWidth={1.75} className={styles.metaIcon} aria-hidden="true" />
+                      {job.type}
+                    </div>
+                  )}
+                  {job.postedAgo !== 'unknown' && <span className={styles.timestamp}>{job.postedAgo}</span>}
                 </div>
+
+                {/* Description Block */}
+                <div id={`job-description-${job.id}`} className={`${styles.descriptionBlock} ${descriptionTooLong && !isDescriptionExpanded ? styles.descriptionCollapsed : styles.descriptionExpanded}`}>
+                  {description}
+                </div>
+
+                {/* Read more / Less button */}
+                {descriptionTooLong && (
+                  <button type="button" aria-expanded={isDescriptionExpanded} aria-controls={`job-description-${job.id}`} className={styles.readMoreBtn} onClick={(e) => {
+                    e.stopPropagation();
+                    setExpandedDescriptions((current) => {
+                      const next = new Set(current);
+                      if (next.has(job.id)) next.delete(job.id);
+                      else next.add(job.id);
+                      return next;
+                    });
+                  }}>
+                    <span>{isDescriptionExpanded ? 'Show less' : 'Show more'}</span>
+                    <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                )}
+
               </div>
+
+              <aside className={styles.jobScoreAside} aria-label={`Resume match for ${job.title}`}>
+                {analysis && activeResume && (
+                  <div className={styles.resumeIdentity}>
+                    <p className={styles.resumeContext}>Selected resume<span>{activeResume.file_name}</span></p>
+                    <Button variant="plain" size="sm" className={styles.changeResumeBtn} onClick={() => setIsResumePanelOpen(true)}>Change resume</Button>
+                  </div>
+                )}
+                {analysis ? (
+                  <>
+                    <div className={styles.scoreSummary}>
+                      <div className={styles.scoreRing} role="progressbar" aria-label={`Resume match for ${job.title}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={analysis.score} aria-valuetext={`${analysis.score}% · ${labelForScore(analysis.score)}`}>
+                        <svg viewBox="0 0 80 80" aria-hidden="true" className={styles.scoreRingSvg}>
+                          <circle cx="40" cy="40" r="34" fill="none" stroke="var(--surface-3)" strokeWidth="5" />
+                          <circle cx="40" cy="40" r="34" fill="none" stroke="var(--accent)" strokeWidth="5" strokeLinecap={analysis.score === 0 ? 'butt' : 'round'} pathLength="100" strokeDasharray={`${analysis.score} 100`} transform="rotate(-90 40 40)" />
+                        </svg>
+                        <strong className={styles.scoreValue} aria-hidden="true">{analysis.score}%</strong>
+                      </div>
+                      <span className={styles.matchLabel}>{labelForScore(analysis.score)}</span>
+                    </div>
+                    <p className={styles.atsNote}>ATS match · estimate</p>
+
+                    {/* Optimise button */}
+                    <Button
+                      size="sm"
+                      onClick={() => handleOptimise(analysisJob, job.id)}
+                      className={styles.optimiseBtn}
+                    >
+                      Optimise <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
+                    </Button>
+                  </>
+                ) : (
+                  <span className={styles.atsNote}>Upload or select a readable resume to compare it with this job.</span>
+                )}
+                {!analysis && <Button variant="plain" size="sm" className={styles.changeResumeBtn} onClick={() => setIsResumePanelOpen(true)}>
+                  Upload / select resume
+                </Button>}
+              </aside>
             </motion.article>
             );
           })}
@@ -698,6 +658,8 @@ const Jobs: React.FC = () => {
           Logo.dev
         </a>
       </p>
+      </div>
+      </div>
 
       <NewJobModal
         isOpen={isNewJobModalOpen}
