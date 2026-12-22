@@ -163,3 +163,72 @@
   padding: 0 16px 12px;
   flex-shrink: 0;
 }
+
+/* ── Score header strip ── */
+.scoreStrip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--glass-border);
+  background: rgba(255, 255, 255, 0.3);
+  backdrop-filter: var(--glass-blur);
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
+.scoreCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 130px;
+  flex-shrink: 0;
+}
+
+.scoreLabel {
+  font: var(--type-caption);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.scoreValue {
+  font: 700 20px var(--font);
+  letter-spacing: var(--tracking-title);
+  color: var(--text);
+}
+
+.scoreNote {
+  font: var(--type-caption);
+  color: var(--text-2);
+}
+
+.scoreIssueCount {
+  font: var(--type-caption);
+  color: var(--text-3);
+}
+
+.scoreDivider {
+  width: 1px;
+  height: 20px;
+  background: var(--hairline);
+  flex-shrink: 0;
+}
+
+.statusBanner {
+  margin-left: auto;
+  padding: 6px 10px;
+  border-radius: var(--radius-1);
+  border: 1px solid rgba(255, 159, 10, 0.15);
+  background: rgba(255, 159, 10, 0.12);
+  color: var(--warning);
+  font: var(--type-caption);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.statusText {
+  margin: 0;
+  line-height: 1.4;
+}

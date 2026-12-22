@@ -13,6 +13,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useResumes } from '../lib/resume/useResumes';
 import { computeATSReadiness } from '../lib/resume/atsLogic';
+import { analyzeResume, buildAnalysisJob } from '../lib/resume/analyzeResume';
 import { parseRawTextToStructured, serializeStructuredResume } from '../lib/resume/parseResume';
 import { exportResumePdf } from '../lib/resume/pdfExport';
 import { fetchResumeFile } from '../lib/resume/fetchResumeFile';
@@ -64,11 +65,6 @@ export const ResumeEditor: React.FC = () => {
   // Preview mode: 'original' shows the uploaded file exactly; 'optimised' shows
   // the structured editor output as typeset text.
   const [previewMode, setPreviewMode] = useState<PreviewMode>('original');
-
-  // Score trend tracking - record ATS score changes as user edits
-  const [scoreHistory, setScoreHistory] = useState<Array<{ score: number; time: number }>>([]);
-  const scoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastScoreRef = useRef<number>(0);
 
   /**
    * Apply a rewrite staged by the Optimise modal to a freshly parsed resume.
@@ -175,47 +171,36 @@ export const ResumeEditor: React.FC = () => {
     }
   }, [selectedResume, editorData, handleReRead, applyPendingRewrite]);
 
-  // ATS issues for the current (unedited) source text — used to surface
-  // warnings in the left panel's ATS Issues box.
+  // ATS readiness for the current source text — structural score + issues.
   const atsReadiness = useMemo(() => {
     if (!sourceText) return null;
     return computeATSReadiness(sourceText);
   }, [sourceText]);
 
-  // ── Score Trend Tracking ──
-  // Debounced effect that records when ATS score changes (user typed something)
-  useEffect(() => {
-    if (!atsReadiness) return;
-    
-    const newScore = atsReadiness.score;
-    if (lastScoreRef.current !== newScore) {
-      // Score changed - record it
-      setScoreHistory((prev) => {
-        const now = Date.now();
-        // Only add to history if significantly changed or first time
-        const lastEntry = prev[prev.length - 1];
-        if (
-          lastEntry && 
-          Math.abs(newScore - lastEntry.score) < 1 && 
-          now - lastEntry.time < 2000  // same score within 2 seconds = same session
-        ) {
-          return prev; // Don't add duplicate close-in-time scores
-        }
-        // Add new entry, keeping only last 20
-        const next = [...prev, { score: newScore, time: now }];
-        if (next.length > 20) return next.slice(-20);
-        return next;
-      });
-      lastScoreRef.current = newScore;
+  // Job-match analysis against the current job context. Recomputed when the
+  // editor data changes so the score reflects the user's edits.
+  const jobMatch = useMemo(() => {
+    if (!editorData || !jobContext?.description) return null;
+    const serialized = serializeStructuredResume(editorData);
+    if (!serialized.trim()) return null;
+    try {
+      return analyzeResume(serialized, buildAnalysisJob({
+        title: jobContext.title ?? '',
+        company: jobContext.company ?? '',
+        description: jobContext.description,
+      }));
+    } catch {
+      return null;
     }
-  }, [atsReadiness]);
+  }, [editorData, jobContext]);
 
-  // Clear old scores when resume changes
-  useEffect(() => {
-    if (selectedResume?.id) {
-      lastScoreRef.current = 0;
-    }
-  }, [selectedResume?.id]);
+  // Resume processing status for the header.
+  const resumeStatus = useMemo(() => {
+    if (!selectedResume) return 'unknown';
+    if (selectedResume.status === 'ready' && selectedResume.extracted_text) return 'ready';
+    if (selectedResume.status === 'ready' && !selectedResume.extracted_text) return 'needs-attention';
+    return selectedResume.status;
+  }, [selectedResume]);
 
   const handleEditorChange = useCallback((next: StructuredResume) => {
     setEditorData(next);
@@ -309,6 +294,11 @@ export const ResumeEditor: React.FC = () => {
         onClose={handleBack}
         onSave={handleEditorSave}
         onExportPdf={handleEditorExport}
+        atsScore={atsReadiness?.score ?? null}
+        jobMatchScore={jobMatch?.score ?? null}
+        jobMatchLabel={jobMatch?.label ?? null}
+        jobMissingCount={jobMatch?.missing.length ?? 0}
+        resumeStatus={resumeStatus}
         parseConfidence={editorData.parseConfidence}
         parseWarnings={editorData.warnings}
         unclassified={editorData.unclassified}

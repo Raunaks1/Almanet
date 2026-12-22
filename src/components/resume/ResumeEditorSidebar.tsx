@@ -21,21 +21,21 @@ import {
   Info,
   Plus,
   RefreshCw,
-  Sparkles,
+  Target,
   Trash2,
   User,
   Wrench,
   X,
 } from 'lucide-react';
 import type { ATSIssue } from '../../lib/resume/atsLogic';
-import { improveResumeText, splitTextToBullets } from '../../lib/ai';
+import { AIChatPanel } from './AIChatPanel';
 import type {
   ResumeEducation,
   ResumeExperience,
   ResumeProject,
   StructuredResume,
 } from '../../types/resume';
-import { Button, Select, useToast } from '../ui';
+import { Button, Select } from '../ui';
 import { cx } from '../ui/internal';
 import styles from './ResumeEditorSidebar.module.css';
 
@@ -145,54 +145,7 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
   const [unclassifiedOpen, setUnclassifiedOpen] = useState(false);
   /** Map of unclassified index → chosen move-to section id. */
   const [unclassifiedTargets, setUnclassifiedTargets] = useState<Record<number, string>>({});
-  /** Which AI action is in flight — `summary`, `exp:<id>` or `proj:<id>`. */
-  const [aiBusy, setAiBusy] = useState<string | null>(null);
-  const { show: showToast } = useToast();
-
-  /** AI stays out of the way unless the analysis handed over job context. */
   const aiContextReady = missingKeywords.length > 0 || Boolean(jobDescription?.trim());
-
-  /** Rewrite one block of text, then apply it only if the model changed it. */
-  const runAiRewrite = async (
-    targetKey: string,
-    text: string,
-    apply: (next: string) => void,
-    label: string,
-  ) => {
-    if (aiBusy) return;
-    setAiBusy(targetKey);
-    let result: { text: string; changed: boolean; error?: string };
-    try {
-      result = await improveResumeText(text, missingKeywords, jobDescription ?? '');
-    } catch (err) {
-      result = { text, changed: false, error: err instanceof Error ? err.message : 'The AI service is unavailable.' };
-    }
-    setAiBusy(null);
-
-    if (result.error) {
-      showToast({
-        title: 'AI could not improve that text',
-        description: `${result.error} Your original text is unchanged.`,
-        variant: 'danger',
-        duration: 6000,
-      });
-      return;
-    }
-    if (!result.changed) {
-      showToast({
-        title: 'No changes needed',
-        description: 'AI kept your text as it is.',
-        variant: 'info',
-      });
-      return;
-    }
-    apply(result.text);
-    showToast({
-      title: 'Rewrite ready',
-      description: `Review the improved ${label} before saving.`,
-      variant: 'success',
-    });
-  };
 
   /** Remove a line from the unclassified list (manual fix). */
   const removeUnclassified = (index: number) => {
@@ -413,18 +366,9 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                 />
               </Field>
               {aiContextReady && (
-                <AiAction
-                  busy={aiBusy === 'summary'}
-                  disabled={aiBusy !== null || !data.summary.trim()}
-                  onClick={() =>
-                    void runAiRewrite(
-                      'summary',
-                      data.summary,
-                      (next) => onChange({ ...data, summary: next.replace(/\s+/g, ' ').trim() }),
-                      'summary',
-                    )
-                  }
-                />
+                <AIChatPanel blocks={[data.summary]}
+                    keywords={missingKeywords} description={jobDescription ?? ''}
+                    onApply={(_index, value) => onChange({ ...data, summary: value })} />
               )}
             </div>
             </>
@@ -520,19 +464,9 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                     />
                   </Field>
                   {aiContextReady && (
-                    <AiAction
-                      busy={aiBusy === `exp:${e.id}`}
-                      disabled={aiBusy !== null || !e.bullets.join('').trim()}
-                      onClick={() =>
-                        void runAiRewrite(
-                          `exp:${e.id}`,
-                          e.bullets.join('\n'),
-                          (next) =>
-                            patchExperience(e.id, { bullets: splitTextToBullets(next) }),
-                          'experience bullets',
-                        )
-                      }
-                    />
+                    <AIChatPanel blocks={e.bullets} bullets
+                    keywords={missingKeywords} description={jobDescription ?? ''}
+                    onApply={(index, value) => patchExperience(e.id, { bullets: e.bullets.map((line, i) => i === index ? value : line) })} />
                   )}
                 </div>
               ))}
@@ -644,18 +578,9 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                     />
                   </Field>
                   {aiContextReady && (
-                    <AiAction
-                      busy={aiBusy === `proj:${p.id}`}
-                      disabled={aiBusy !== null || !p.bullets.join('').trim()}
-                      onClick={() =>
-                        void runAiRewrite(
-                          `proj:${p.id}`,
-                          p.bullets.join('\n'),
-                          (next) => patchProject(p.id, { bullets: splitTextToBullets(next) }),
-                          'project bullets',
-                        )
-                      }
-                    />
+                    <AIChatPanel blocks={p.bullets} bullets
+                    keywords={missingKeywords} description={jobDescription ?? ''}
+                    onApply={(index, value) => patchProject(p.id, { bullets: p.bullets.map((line, i) => i === index ? value : line) })} />
                   )}
                 </div>
               ))}
@@ -860,6 +785,20 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
         </Button>
       </header>
 
+      {/* ── Job context banner ── */}
+      {jobDescription?.trim() && (
+        <section className={styles.jobContextBox} aria-label="Job context">
+          <div className={styles.jobContextHead}>
+            <Target size={14} strokeWidth={1.75} className={styles.jobContextIcon} aria-hidden="true" />
+            <span className={styles.jobContextLabel}>Tailoring to</span>
+          </div>
+          <p className={styles.jobContextText}>{jobDescription.slice(0, 160)}{jobDescription.length > 160 ? '…' : ''}</p>
+          <p className={styles.jobContextNote}>
+            {missingKeywords.length} keyword{missingKeywords.length !== 1 ? 's' : ''} flagged as missing from your resume.
+          </p>
+        </section>
+      )}
+
       {/* ── ATS Issues box ── */}
       <section className={styles.issuesBox} aria-label="ATS issues">
         <h3 className={styles.issuesBoxTitle}>ATS Issues</h3>
@@ -902,10 +841,15 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                   <button
                     type="button"
                     className={styles.issueBtn}
-                    onClick={() => onIssueClick(issue.id)}
+                    onClick={() => {
+                      const section = sectionForIssue(issue);
+                      setOpen(section);
+                      onIssueClick(issue.id);
+                      document.getElementById(`editor-section-${section}`)?.focus();
+                    }}
                   >
                     <Icon size={14} strokeWidth={1.75} className={styles.issueIcon} style={{ color }} aria-hidden="true" />
-                    <span className={styles.issueTitle}>{issue.title}</span>
+                    <span className={styles.issueTitle}>{issue.title}<small className={styles.reason}>{issue.category} · {issue.reason}</small></span>
                     <span className={styles.issueFix}>Fix →</span>
                   </button>
                 </li>
@@ -982,6 +926,7 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
             <div key={sec.id} className={cx(styles.accItem, isOpen && styles.accItemOpen)}>
               <button
                 type="button"
+                id={`editor-section-${sec.id}`}
                 className={styles.accHead}
                 onClick={() => toggle(sec.id)}
                 aria-expanded={isOpen}
@@ -1008,39 +953,6 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
 };
 
 /* ── Small building blocks ────────────────────────────────────────────── */
-
-/**
- * One AI action plus its trust disclaimer. The wrapper carries the soft glow
- * while a rewrite is in flight; the Button's own spinner handles the state.
- */
-function AiAction({
-  busy,
-  disabled,
-  onClick,
-}: {
-  busy: boolean;
-  disabled: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <div className={styles.aiRow}>
-      <span className={cx(styles.aiBtnWrap, busy && styles.aiBtnBusy)}>
-        <Button
-          type="button"
-          variant="tinted"
-          size="sm"
-          loading={busy}
-          disabled={disabled}
-          iconLeft={<Sparkles size={13} strokeWidth={1.75} aria-hidden="true" />}
-          onClick={onClick}
-        >
-          {busy ? 'Improving…' : 'Improve with AI'}
-        </Button>
-      </span>
-      <p className={styles.aiNote}>AI can make mistakes. Please review the generated text.</p>
-    </div>
-  );
-}
 
 function Field({
   label,

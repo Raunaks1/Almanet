@@ -784,3 +784,47 @@ select.input {
   }
 }
 
+
+.reason { display: block; margin-top: 4px; color: var(--text-2); font: var(--type-footnote); }
+
+/* ── Job context banner ── */
+.jobContextBox {
+  padding: 12px 14px;
+  border-radius: var(--radius-2);
+  border: 1px solid var(--glass-border);
+  background: rgba(0, 113, 227, 0.08);
+  margin-bottom: 4px;
+}
+
+.jobContextHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.jobContextIcon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.jobContextLabel {
+  font: var(--type-caption);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.jobContextText {
+  font: var(--type-subhead);
+  color: var(--text);
+  margin: 0 0 4px 0;
+  line-height: 1.5;
+}
+
+.jobContextNote {
+  font: var(--type-caption);
+  color: var(--text-2);
+  margin: 0;
+}

@@ -51,6 +51,16 @@ interface ResumeEditorLayoutProps {
   previewMode?: PreviewMode;
   /** Change the preview mode. */
   setPreviewMode?: (mode: PreviewMode) => void;
+  /** ATS readiness score (0-100) or null. */
+  atsScore?: number | null;
+  /** Job-match score (0-100) or null. */
+  jobMatchScore?: number | null;
+  /** Job-match label, e.g. 'Good Match'. */
+  jobMatchLabel?: string | null;
+  /** Number of missing job keywords. */
+  jobMissingCount?: number;
+  /** Resume processing status: 'ready' | 'needs-attention' | 'unknown'. */
+  resumeStatus?: string;
 }
 
 type MobileView = 'editor' | 'preview';
@@ -78,6 +88,11 @@ export const ResumeEditorLayout: React.FC<ResumeEditorLayoutProps> = ({
   onReRead,
   previewMode = 'original',
   setPreviewMode,
+  atsScore = null,
+  jobMatchScore = null,
+  jobMatchLabel = null,
+  jobMissingCount = 0,
+  resumeStatus = 'unknown',
 }) => {
   const [mobileView, setMobileView] = useState<MobileView>('editor');
 
@@ -120,6 +135,52 @@ export const ResumeEditorLayout: React.FC<ResumeEditorLayoutProps> = ({
           </button>
         </div>
       </header>
+
+      {/* ── Score header strip ── */}
+      <section className={styles.scoreStrip} aria-label="Resume scores">
+        <div className={styles.scoreCard}>
+          <span className={styles.scoreLabel}>ATS Readiness</span>
+          <span className={styles.scoreValue}>
+            {atsScore === null ? '—' : `${atsScore}`}
+          </span>
+          <span className={styles.scoreNote}>
+            {atsScore === null
+              ? 'No text yet'
+              : atsScore >= 70
+                ? 'Strong structure'
+                : atsScore >= 40
+                  ? 'Fair structure'
+                  : 'Needs structural work'}
+          </span>
+          <span className={styles.scoreIssueCount}>
+            {issues.length} issue{issues.length !== 1 ? 's' : ''}
+          </span>
+        </div>
+
+        {jobMatchScore !== null && jobMatchLabel ? (
+          <div className={styles.scoreDivider} aria-hidden="true" />
+        ) : null}
+
+        {jobMatchScore !== null && jobMatchLabel ? (
+          <div className={styles.scoreCard}>
+            <span className={styles.scoreLabel}>Job Match</span>
+            <span className={styles.scoreValue}>{jobMatchScore}%</span>
+            <span className={styles.scoreNote}>{jobMatchLabel}</span>
+            <span className={styles.scoreIssueCount}>
+              {jobMissingCount} missing keyword{jobMissingCount !== 1 ? 's' : ''}
+            </span>
+          </div>
+        ) : null}
+
+        {resumeStatus === 'needs-attention' ? (
+          <div className={styles.statusBanner}>
+            <span className={styles.statusText}>
+              This resume needs attention — extractable text wasn’t found. Use “Re-read my
+              resume” to re-extract from the uploaded file.
+            </span>
+          </div>
+        ) : null}
+      </section>
 
       {/* ── Mobile Editor / Preview toggle ── */}
       {isMobile && (
