@@ -3,9 +3,9 @@
 .page {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
-  min-height: 100dvh;
-  background: var(--bg);
+  height: calc(100dvh - 168px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  min-height: 400px;
+  border-radius: var(--radius-3);
   color: var(--text);
   overflow: hidden;
 }
@@ -14,7 +14,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 100dvh;
+  height: 100%;
   color: var(--text-2);
   font: var(--type-callout);
 }
+
+@media (min-width: 1024px) { .page { height: calc(100dvh - 60px); } }

@@ -1,637 +1,409 @@
-/**
- * Structured resume parser — converts raw `extracted_text` into the
- * `StructuredResume` editor model and serialises it back to plain text.
- *
- * Pure and deterministic; runs entirely in the browser. Section detection uses
- * multiple signals (alias match, ALL CAPS, size/bold hints) and falls back to
- * inline UPPERCASE heading detection for flattened text.
- *
- * The Supabase schema is untouched: `resumes.extracted_text` stays a single
- * text column. The structured shape exists only in local component state.
- */
+import { paragraph, visibleResume } from './editorModel';
+import { emptyStructuredResume } from '../../types/resume';
+import type { ResumeExperience, ResumeEducation, ResumeProject, ResumeSectionKind, StructuredResume } from '../../types/resume';
 
-import type {
-  StructuredResume,
-  PersonalInfo,
-  ResumeEducation,
-  ResumeExperience,
-  ResumeProject,
-} from '../../types/resume';
-import { normalizeKeepLines } from './textUtils';
-
-const BULLET_RE = /^(?:[•●◦▪]|-|\*|\d+[.)])\s+(.*)$/;
-
-function stripBullet(line: string): string | null {
-  const m = BULLET_RE.exec(line);
-  return m ? m[1].trim() : null;
-}
-
-/** A line that is (mostly) a date range, e.g. "Jan 2024 - Present". */
-function isDateLine(line: string): boolean {
-  if (line.length > 60) return false;
-  const hasYear = /(?:19|20)\d{2}/.test(line);
-  const hasRange =
-    /\s[-–—]\s|\s+to\s+|present|current|now|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(
-      line,
-    );
-  return hasYear && hasRange;
-}
-
-function splitCompanyLocation(text: string): [string, string] {
-  const trimmed = text.trim();
-  if (!trimmed) return ['', ''];
-  const parts = trimmed.split(/\s+[|•]\s*|\s*,\s*/);
-  if (parts.length >= 2) return [parts[0].trim(), parts.slice(1).join(', ').trim()];
-  return [trimmed, ''];
-}
-
-function isContactLine(line: string): boolean {
-  return (
-    /@|www\.|https?:\/\/|\.com|\.in|\.dev|\.io|\.co\b/i.test(line) ||
-    /\+?\d[\d\s-]{7,}/.test(line)
-  );
-}
-
-function splitChunks(lines: string[]): string[][] {
-  const chunks: string[][] = [];
-  let current: string[] = [];
-  for (const line of lines) {
-    if (line.length === 0) {
-      if (current.length > 0) {
-        chunks.push(current);
-        current = [];
-      }
-    } else {
-      current.push(line);
-    }
-  }
-  if (current.length > 0) chunks.push(current);
-  return chunks;
-}
-
-function splitLinesPreservingBlanks(text: string): string[] {
-  return text.split('\n').map((l) => l.replace(/\r/g, '').trim());
-}
-
-type SectionKind =
-  | 'summary'
-  | 'experience'
-  | 'projects'
-  | 'skills'
-  | 'education'
-  | 'certifications'
-  | 'other'
-  | 'unclassified';
-
-interface LineSection {
-  name: string;
-  start: number;
-  end: number;
-  kind: SectionKind;
-  isAllCaps: boolean;
-  isLikelyHeading: boolean;
-}
-
-/** Extended heading aliases for robust detection. */
-const SECTION_ALIASES: Record<string, SectionKind> = {
-  // Summary
-  summary: 'summary' as SectionKind,
-  objective: 'summary' as SectionKind,
-  profile: 'summary' as SectionKind,
-  about: 'summary' as SectionKind,
-  'professional summary': 'summary' as SectionKind,
-  'career objective': 'summary' as SectionKind,
-  // Experience
-  experience: 'experience' as SectionKind,
-  'work experience': 'experience' as SectionKind,
-  'professional experience': 'experience' as SectionKind,
-  employment: 'experience' as SectionKind,
-  internships: 'experience' as SectionKind,
-  internship: 'experience' as SectionKind,
-  // Projects
-  projects: 'projects' as SectionKind,
-  project: 'projects' as SectionKind,
-  'selected projects': 'projects' as SectionKind,
-  'academic projects': 'projects' as SectionKind,
-  'personal projects': 'projects' as SectionKind,
-  // Education
-  education: 'education' as SectionKind,
-  educations: 'education' as SectionKind,
-  'academic background': 'education' as SectionKind,
-  qualifications: 'education' as SectionKind,
-  // Skills
-  skills: 'skills' as SectionKind,
-  'technical skills': 'skills' as SectionKind,
-  'skills summary': 'skills' as SectionKind,
-  'key skills': 'skills' as SectionKind,
-  technologies: 'skills' as SectionKind,
-  tools: 'skills' as SectionKind,
-  // Certifications
-  certifications: 'certifications' as SectionKind,
-  certificates: 'certifications' as SectionKind,
-  courses: 'certifications' as SectionKind,
-  licenses: 'certifications' as SectionKind,
-  'certifications & licenses': 'certifications' as SectionKind,
-  // Extra sections (preserved as unclassified but recognised)
-  achievements: 'unclassified' as SectionKind,
-  awards: 'unclassified' as SectionKind,
-  'positions of responsibility': 'unclassified' as SectionKind,
-  languages: 'unclassified' as SectionKind,
-  interests: 'unclassified' as SectionKind,
-  hobbies: 'unclassified' as SectionKind,
-  leadership: 'unclassified' as SectionKind,
-  volunteer: 'unclassified' as SectionKind,
-  volunteering: 'unclassified' as SectionKind,
-  publications: 'unclassified' as SectionKind,
-  references: 'unclassified' as SectionKind,
+const HEADINGS: Record<ResumeSectionKind, string[]> = {
+  summary: ['Summary', 'Professional Summary', 'Career Objective', 'Objective', 'Profile', 'About'],
+  experience: ['Experience', 'Work Experience', 'Work Experiences', 'Professional Experience', 'Employment', 'Internships'],
+  education: ['Education', 'Educations', 'Academic Background', 'Qualifications'],
+  skills: ['Skills', 'Technical Skills', 'Skills Summary', 'Key Skills'],
+  projects: ['Projects', 'Selected Projects', 'Academic Projects', 'Personal Projects', 'Key Projects'],
+  certifications: ['Certifications', 'Certificates', 'Certifications & Licenses', 'Licenses'],
 };
 
-function classifySection(name: string): SectionKind {
-  const n = name.toLowerCase().trim();
-  const alias = SECTION_ALIASES[n];
-  if (alias) return alias;
-  return 'other';
+const headingKey = (text: string) => text.trim().toLowerCase().replace(/[:：]+$/, '').trim().replace(/\s+/g, ' ');
+const aliases = new Map(Object.entries(HEADINGS).flatMap(([kind, names]) =>
+  names.map((name) => [headingKey(name), kind as ResumeSectionKind] as const),
+));
+const otherAliases = new Set([
+  'awards', 'achievements', 'awards & achievements', 'achievements & awards', 'awards and achievements',
+  'honors', 'honours', 'honors & awards', 'relevant courses', 'coursework', 'courses', 'relevant coursework',
+  'coding profile', 'coding profiles', 'positions of responsibility', 'languages', 'interests', 'hobbies',
+  'leadership', 'volunteer', 'volunteering', 'publications', 'references', 'unclassified',
+]);
+const bulletPattern = /^(\s*)([•●◦▪▫‣⁃]|[-*]|\d+[.)])\s+(.*)$/;
+const techPattern = /^(?:technologies(?:\s*\/\s*(?:skills|tools)\s+used)?|tech(?:nology)? stack|stack|skills used|tools used)\s*[:：]\s*/i;
+const gradePattern = /\b(?:CGPA|GPA|Percentage|Grade)\s*[:：]\s*/i;
+const institutionPattern = /\b(?:university|college|institute|school|academy|polytechnic)\b/i;
+const degreePattern = /^(?:B\.?\s?Tech|M\.?\s?Tech|B\.?\s?Sc|M\.?\s?Sc|B\.?\s?E\.?|B\.?\s?A\.?|M\.?\s?A\.?|BCA|MCA|MBA|Ph\.?D\.?|Bachelor|Master|Diploma|HSC|SSC)\b/i;
+const rolePattern = /\b(?:engineer|developer|intern|analyst|manager|lead|designer|consultant|researcher|assistant|specialist|director|architect)\b/i;
+const startsLikeBullet = /^(?:built|developed|designed|created|implemented|led|managed|improved|integrated|delivered|shipped|reduced|achieved|used|worked)\s/i;
+const year = '(?:19|20)\\d{2}';
+const month = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const date = `(?:(?:${month}\\.?\\s+)?${year}|(?:0?[1-9]|1[0-2])[/.-]${year})`;
+const range = new RegExp(`(?:^|\\s)(${date}\\s*(?:[-–—]|\\bto\\b)\\s*(?:${date}|present|current|now))$`, 'i');
+const standaloneDate = new RegExp(`^${date}$`, 'i');
+
+function splitDates(line: string): [string, string] {
+  const match = range.exec(line);
+  if (match) return [line.slice(0, match.index).trim().replace(/\s+\|$/, ''), match[1]];
+  return standaloneDate.test(line) ? ['', line] : [line, ''];
 }
 
-/** True when a line is ALL CAPS (at least 4 letters, mostly uppercase). */
-function isAllCapsHeading(line: string): boolean {
-  const letters = line.replace(/[^A-Za-z]/g, '');
-  if (letters.length < 4) return false;
-  const upper = letters.replace(/[^A-Z]/g, '');
-  return upper.length / letters.length > 0.7;
+function sectionKind(raw: string): ResumeSectionKind | 'extra' | null {
+  const title = raw.trim().replace(/[:：]$/, '').trim();
+  const key = headingKey(title);
+  const kind = aliases.get(key);
+  if (kind) return kind;
+  if (otherAliases.has(key)) return 'extra';
+  // Unknown headings need a strong signal. Uppercase names within entries
+  // are ambiguous and must not automatically become section boundaries.
+  return null;
 }
 
-/** True when a short line looks like a section heading (1-4 words, no trailing punctuation except colon). */
-function looksLikeHeading(line: string): boolean {
-  const trimmed = line.trim();
-  if (trimmed.length === 0 || trimmed.length > 60) return false;
-  const wordCount = trimmed.split(/\s+/).length;
-  if (wordCount > 5) return false;
-  // Allow trailing colon
-  const core = trimmed.replace(/[:：]\s*$/, '');
-  return core.length > 0;
+function isUnknownHeading(lines: string[], index: number, body: string[]): boolean {
+  const line = lines[index].trim();
+  const uppercase = /^[A-Z][A-Z &/]{3,}:?$/.test(line);
+  const labelledHeading = /^[A-Z][a-z]+(?:[ &/-]+[A-Z][a-z]+){0,5}:$/.test(line);
+  if ((!uppercase && !labelledHeading) || techPattern.test(line) ||
+      !lines.slice(index + 1).some((item) => item.trim())) return false;
+  const before = lines[index - 1]?.trim() ?? '';
+  if (!body.some((row) => row.trim()) || splitDates(before)[1]) return false;
+  return !before || line.endsWith(':');
 }
 
-/** Strict section heading detection using multiple signals. */
-function detectSectionsStrict(
-  lines: Array<{ text: string; y: number; fontSize?: number; isBold?: boolean }>,
-): LineSection[] {
-  const sections: LineSection[] = [];
-  let current: LineSection | null = null;
-  let offset = 0;
-
-  // Compute body baseline font size (median of non-heading lines).
-  const fontSizes = lines
-    .filter((l) => l.fontSize && l.fontSize > 0)
-    .map((l) => l.fontSize!);
-  fontSizes.sort((a, b) => a - b);
-  const bodyFontSize = fontSizes.length > 0 ? fontSizes[Math.floor(fontSizes.length / 2)] : 12;
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    const trimmed = line.text.trim();
-    const key = trimmed.replace(/[:：]\s*$/, '').replace(/\s+/g, ' ').toLowerCase();
-
-    let isHeading = false;
-    let isAllCaps = false;
-
-    // Signal 1: exact alias match
-    if (SECTION_ALIASES[key]) {
-      isHeading = true;
-    }
-    // Signal 2: ALL CAPS short line
-    else if (looksLikeHeading(trimmed) && isAllCapsHeading(trimmed)) {
-      isHeading = true;
-      isAllCaps = true;
-    }
-    // Signal 3: larger or bolder than body, short line
-    else if (
-      looksLikeHeading(trimmed) &&
-      ((line.fontSize && line.fontSize > bodyFontSize * 1.1) ||
-        (line.isBold && !isAllCapsHeading(trimmed)))
-    ) {
-      isHeading = true;
-    }
-
-    if (isHeading && key.length > 0) {
-      const kind = classifySection(key);
-      if (current) current.end = offset;
-      current = {
-        name: trimmed,
-        start: offset,
-        end: offset + line.text.length + 1,
-        kind,
-        isAllCaps,
-        isLikelyHeading: true,
-      };
-      sections.push(current);
-    }
-    offset += line.text.length + 1;
-  }
-
-  if (current) current.end = offset;
-  return sections;
+function bulletText(line: string): string | null {
+  const match = bulletPattern.exec(line);
+  if (!match) return null;
+  const nested = match[1].length >= 2 || /[◦▫‣⁃]/.test(match[2]);
+  const marker = /^\d/.test(match[2]) ? match[2] + ' ' : '';
+  return (nested ? '  ' : '') + marker + match[3].trim();
 }
 
-/**
- * Fallback for flattened text: scan for UPPERCASE section alias words inside
- * the text and split there. Also splits inline headings where a heading word
- * appears in the middle of a line in uppercase or as a bold/larger font run
- * followed by content.
- */
-function detectInlineHeadings(text: string): LineSection[] {
-  const sections: LineSection[] = [];
-  const uppercaseAliases: Array<{ alias: string; kind: SectionKind }> = [
-    { alias: 'EXPERIENCE', kind: 'experience' },
-    { alias: 'EDUCATIONS', kind: 'education' },
-    { alias: 'EDUCATION', kind: 'education' },
-    { alias: 'PROJECTS', kind: 'projects' },
-    { alias: 'SKILLS', kind: 'skills' },
-    { alias: 'CERTIFICATIONS', kind: 'certifications' },
-    { alias: 'SUMMARY', kind: 'summary' },
-    { alias: 'PROFILE', kind: 'summary' },
-  ];
-
-  // Find all occurrences of uppercase alias words at word boundaries.
-  const hits: Array<{ pos: number; alias: string; kind: SectionKind }> = [];
-  for (const { alias, kind } of uppercaseAliases) {
-    const re = new RegExp(`\\b${alias}\\b`, 'g');
-    let match: RegExpExecArray | null;
-    while ((match = re.exec(text)) !== null) {
-      hits.push({ pos: match.index, alias, kind });
+function parseHeader(lines: string[], data: StructuredResume) {
+  const [name, ...rest] = lines.filter((line) => line.trim());
+  if (!name) return;
+  data.personalInfo.name = name.trim();
+  const email = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
+  const phone = /(?<![\w/])\+?\d(?:[ ().-]*\d){7,14}(?![\w/])/;
+  const url = /<?(?:https?:\/\/|www\.|(?:github|linkedin)\.com\/)[^\s>|]+>?/gi;
+  for (const raw of rest) {
+    let line = raw.trim();
+    const mail = line.match(email)?.[0];
+    if (mail && !data.personalInfo.email) {
+      data.personalInfo.email = mail;
+      line = line.replace(mail, '').replace(/<mailto:\s*>/gi, '');
     }
-  }
-  hits.sort((a, b) => a.pos - b.pos);
-
-  if (hits.length === 0) return sections;
-
-  // Build sections between hits.
-  for (let i = 0; i < hits.length; i += 1) {
-    const hit = hits[i];
-    const start = hit.pos;
-    const end = i + 1 < hits.length ? hits[i + 1].pos : text.length;
-    sections.push({
-      name: hit.alias,
-      start,
-      end,
-      kind: hit.kind,
-      isAllCaps: true,
-      isLikelyHeading: true,
+    const urls: string[] = [];
+    line = line.replace(url, (link) => {
+      urls.push(link.replace(/^<|>$/g, ''));
+      return '';
     });
-  }
-  return sections;
-}
-
-let idSeq = 0;
-function nextId(prefix: string): string {
-  idSeq += 1;
-  return `${prefix}-${Date.now().toString(36)}-${idSeq}`;
-}
-
-function parseExperienceChunk(chunk: string[]): ResumeExperience {
-  const bullets: string[] = [];
-  const nonBullets: string[] = [];
-  for (const line of chunk) {
-    const b = stripBullet(line);
-    if (b != null) bullets.push(b);
-    else nonBullets.push(line);
-  }
-
-  let title = '';
-  let company = '';
-  let location = '';
-  let dates = '';
-
-  const dateIdx = nonBullets.findIndex(isDateLine);
-  if (dateIdx >= 0) {
-    title = nonBullets[0] ?? '';
-    dates = nonBullets[dateIdx];
-    const between = nonBullets.slice(1, dateIdx).join(' ');
-    if (between) {
-      const [c, loc] = splitCompanyLocation(between);
-      company = c;
-      location = loc;
+    data.personalInfo.links.push(...urls);
+    const number = line.match(phone)?.[0];
+    if (number && !data.personalInfo.phone) {
+      data.personalInfo.phone = number;
+      line = line.replace(number, '');
     }
-  } else if (nonBullets.length > 0) {
-    title = nonBullets[0];
-    const rest = nonBullets.slice(1).join(' ');
-    if (rest) {
-      const [c, loc] = splitCompanyLocation(rest);
-      company = c;
-      location = loc;
+    const pieces = line.split(/\s*[|•·]\s*/).map((part) => part.trim())
+      .filter((part) => part && !/^(?:github|linkedin|portfolio|website)$/i.test(part));
+    if (pieces.length === 1 && !mail && !number && !urls.length &&
+        !data.personalInfo.headline && !pieces[0].includes(',')) {
+      data.personalInfo.headline = pieces[0];
+    } else {
+      data.personalInfo.extra = [...(data.personalInfo.extra ?? []), ...pieces];
     }
   }
-
-  return {
-    id: nextId('exp'),
-    title,
-    company,
-    location,
-    dates,
-    bullets,
-  };
 }
 
-function parseProjectChunk(chunk: string[]): ResumeProject {
-  const bullets: string[] = [];
-  const nonBullets: string[] = [];
-  for (const line of chunk) {
-    const b = stripBullet(line);
-    if (b != null) bullets.push(b);
-    else nonBullets.push(line);
-  }
+type EntryKind = 'experience' | 'education' | 'projects';
+type Entry = { header: string; dates: string; body: string[] };
 
-  // Look for a "Technologies/Tech Stack/Skills Used:" line.
-  let tech = '';
-  const techIdx = nonBullets.findIndex(
-    (l) => /technolog|stack|skills used/i.test(l) && l.length < 80,
-  );
-  if (techIdx >= 0) {
-    tech = nonBullets[techIdx].replace(/^(technologies?|stack|skills used):?\s*/i, '').trim();
-    nonBullets.splice(techIdx, 1);
-  }
-
-  return {
-    id: nextId('proj'),
-    title: nonBullets[0] ?? '',
-    tech,
-    dates: '',
-    bullets,
-  };
-}
-
-function parseEducationChunk(chunk: string[]): ResumeEducation {
-  const detailsLines: string[] = [];
-  const nonBullets: string[] = [];
-  for (const line of chunk) {
-    const b = stripBullet(line);
-    if (b != null) detailsLines.push(b);
-    else nonBullets.push(line);
-  }
-
-  const institution = nonBullets[0] ?? '';
-  const dateIdx = nonBullets.findIndex(isDateLine);
-  let degree = '';
-  let dates = '';
-  if (dateIdx >= 0) {
-    degree = nonBullets.slice(1, dateIdx).join(' ');
-    dates = nonBullets[dateIdx];
-  } else {
-    degree = nonBullets.slice(1).join(' ');
-  }
-
-  // Extract CGPA/percentage from details.
-  return {
-    id: nextId('edu'),
-    institution,
-    degree,
-    dates,
-    details: detailsLines.join(' '),
-  };
-}
-
-function parseSkills(lines: string[]): string[] {
-  const out: string[] = [];
-  for (const line of lines) {
-    // Handle "Category : a, b, c" format.
-    const catMatch = line.match(/^([^:]+):\s*(.+)$/);
-    if (catMatch) {
-      const items = catMatch[2]
-        .split(/\s*[,;•|·]\s*/)
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0 && s.length <= 40);
-      out.push(...items);
+function splitEntries(lines: string[], kind: EntryKind): Entry[] {
+  const entries: Entry[] = [];
+  let entry: Entry | undefined;
+  let separated = false;
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.trim();
+    if (!line) {
+      separated = true;
       continue;
     }
-    const cleaned = line.replace(BULLET_RE, '').trim();
-    for (const part of cleaned.split(/\s*(?:[,;|•]|\||·)\s*/)) {
-      const s = part.trim();
-      if (s && s.length <= 40) out.push(s);
-    }
-  }
-  return [...new Set(out)].slice(0, 40);
-}
-
-/** Parse flat extracted text into StructuredResume with confidence and warnings. */
-export function parseStructuredResume(text: string): StructuredResume {
-  const warnings: string[] = [];
-  const normalized = normalizeKeepLines(text || '');
-  if (!normalized) {
-    return {
-      personalInfo: { name: '', email: '', phone: '', links: [], headline: '' },
-      summary: '',
-      education: [],
-      experience: [],
-      projects: [],
-      skills: [],
-      certifications: [],
-      unclassified: [],
-      parseConfidence: 'low',
-      warnings: ['No text to parse.'],
-      extractor: 2,
-    };
-  }
-
-  const allLines = splitLinesPreservingBlanks(normalized);
-  const lines = allLines.filter((l) => l.length > 0);
-
-  // Build line objects with style hints (we don't have geometry from stored text,
-  // so fontSize/isBold are undefined — detection relies on alias + ALL CAPS).
-  const lineObjs = allLines.map((l) => ({ text: l, y: 0, fontSize: undefined, isBold: undefined }));
-
-  // Try strict section detection on separate lines.
-  let sections = detectSectionsStrict(lineObjs);
-
-  let parseConfidence: 'high' | 'medium' | 'low' = 'high';
-
-  // Fallback: if no sections found on separate lines, try inline heading detection.
-  if (sections.length === 0) {
-    sections = detectInlineHeadings(normalized);
-    if (sections.length > 0) {
-      parseConfidence = 'low';
-      warnings.push('No section headings on separate lines; detected inline headings.');
+    const [header, dates] = splitDates(line);
+    const isBody = bulletPattern.test(raw) || techPattern.test(line) || gradePattern.test(line) || startsLikeBullet.test(line);
+    const nextEducation = institutionPattern.test(header) && !degreePattern.test(header);
+    const hasBody = entry?.body.some((item) => bulletPattern.test(item) || techPattern.test(item.trim()));
+    const continuation = /^\s{2}/.test(raw);
+    const nextRole = kind === 'experience' && rolePattern.test(header) && !continuation &&
+      Boolean(dates || (hasBody && lines.slice(index + 1, index + 3).some((item) => {
+        const [label, date] = splitDates(item.trim());
+        return !label && Boolean(date);
+      })));
+    const projectHeader = !continuation && !/[.!?;]$/.test(header) && header.length <= 135;
+    const newEntry = header && !isBody && (
+      !entry || nextRole ||
+      (kind === 'education' && (nextEducation || (dates && !degreePattern.test(header)))) ||
+      (kind === 'projects' && projectHeader && (hasBody || dates || separated)) ||
+      (kind === 'experience' && separated && rolePattern.test(header))
+    );
+    if (newEntry) {
+      entry = { header, dates, body: [] };
+      entries.push(entry);
+    } else if (entry) {
+      if (!header && dates && !entry.dates) entry.dates = dates;
+      else entry.body.push(raw);
     } else {
-      parseConfidence = 'low';
-      warnings.push('No section headings found. Everything is unclassified.');
+      entry = { header: '', dates: '', body: [raw] };
+      entries.push(entry);
     }
-  } else {
-    // Headings were found on their own lines — good confidence for stored text.
-    parseConfidence = 'high';
+    separated = false;
   }
+  return entries;
+}
 
-  const firstSectionStart = sections.length > 0 ? sections[0].start : normalized.length;
-
-  // Header block (before the first section): name, contact lines, headline.
-  const headerLines = splitLinesPreservingBlanks(normalized.slice(0, firstSectionStart)).filter(
-    (l) => l.length > 0,
-  );
-  const name = headerLines[0] ?? '';
-  const contact = headerLines.slice(1).filter(isContactLine);
-  const phone = contact.find((c) => /\+?\d[\d\s-]{7,}/.test(c)) ?? '';
-  const links = contact.filter((c) => !/@/.test(c) && !/\+?\d[\d\s-]{7,}/.test(c));
-
-  // Headline: first non-contact line after the name.
-  let headline = '';
-  for (const h of headerLines.slice(1)) {
-    if (!isContactLine(h)) {
-      headline = h;
-      break;
-    }
-  }
-
-  const emailMatch = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.exec(
-    contact.find((c) => /@/.test(c)) ?? '',
-  );
-  const email = emailMatch ? emailMatch[0] : '';
-
-  const personalInfo: PersonalInfo = { name, email, phone, links, headline };
-
-  const unclassified: string[] = [];
-  if (sections.length === 0) {
-    // No headings at all — keep every line for manual placement.
-    unclassified.push(...lines);
-  }
-
-  const bodies = new Map<SectionKind, string[]>();
-  sections.forEach((s) => {
-    if (s.kind === 'unclassified') return;
-    const rawBody = normalized.slice(s.start, s.end);
-    const rawLines = splitLinesPreservingBlanks(rawBody);
-    const firstNonEmpty = rawLines.findIndex((l) => l.length > 0);
-    const body = firstNonEmpty >= 0 ? rawLines.slice(firstNonEmpty + 1) : [];
-    bodies.set(s.kind, [...(bodies.get(s.kind) ?? []), ...body]);
-  });
-
-  // Collect unclassified text (extra sections + anything not matched).
-  sections.forEach((s) => {
-    if (s.kind === 'unclassified') {
-      const rawBody = normalized.slice(s.start, s.end);
-      const rawLines = splitLinesPreservingBlanks(rawBody).filter((l) => l.length > 0);
-      // Skip the heading line itself.
-      unclassified.push(...rawLines.slice(1));
-    }
-  });
-  // Also add trailing text after the last section.
-  if (sections.length > 0) {
-    const lastSection = sections[sections.length - 1];
-    const tail = normalized.slice(lastSection.end).trim();
-    if (tail.length > 0) {
-      unclassified.push(...tail.split('\n').filter((l) => l.length > 0));
+function readBody(lines: string[]) {
+  const bullets: string[] = [];
+  const notes: string[] = [];
+  let tech = '';
+  let continuing: 'bullet' | 'tech' | null = null;
+  for (const raw of lines) {
+    const line = raw.trim();
+    const bullet = bulletText(raw);
+    if (bullet !== null) {
+      bullets.push(bullet);
+      continuing = 'bullet';
+    } else if (techPattern.test(line)) {
+      const value = line.replace(techPattern, '');
+      tech = tech ? tech + '\n' + value : value;
+      continuing = 'tech';
+    } else if (continuing && /^\s{2}/.test(raw)) {
+      if (continuing === 'tech') tech += ' ' + line;
+      else bullets[bullets.length - 1] += ' ' + line;
+    } else {
+      notes.push(line);
+      continuing = null;
     }
   }
+  return { bullets, notes, tech };
+}
 
-  const nonBlank = (kind: SectionKind) => (bodies.get(kind) ?? []).filter((l) => l.length > 0);
-  const chunksOf = (kind: SectionKind) => splitChunks(bodies.get(kind) ?? []);
-
-  const experience = chunksOf('experience').map(parseExperienceChunk);
-  const projects = chunksOf('projects').map(parseProjectChunk);
-  const education = chunksOf('education').map(parseEducationChunk);
-
-  const skills = parseSkills(nonBlank('skills'));
-  const certifications = nonBlank('certifications')
-    .map((l) => l.replace(BULLET_RE, '').trim())
-    .filter(Boolean);
-
-  // Section-empty warnings.
-  const sectionCounts = {
-    experience: experience.length,
-    projects: projects.length,
-    education: education.length,
-    skills: skills.length,
-    certifications: certifications.length,
-  };
-  const emptySections = Object.entries(sectionCounts)
-    .filter(([, c]) => c === 0)
-    .map(([k]) => k);
-  if (emptySections.length > 0 && parseConfidence !== 'low') {
-    warnings.push(`No entries detected for: ${emptySections.join(', ')}.`);
-  }
-
+function readExperience(entry: Entry, id: string): ResumeExperience {
+  const { bullets, tech, notes } = readBody(entry.body);
+  const inlineCompany = /^(.+?)\s+at\s+(.+)$/i.exec(entry.header);
+  const companyLine = inlineCompany?.[2] ?? (entry.header ? notes.shift() ?? '' : '');
+  const [company, ...location] = companyLine.split(/\s+\|\s*/);
   return {
-    personalInfo,
-    summary: nonBlank('summary')
-      .map((l) => l.replace(BULLET_RE, '').trim())
-      .join(' ')
-      .trim(),
-    experience,
-    projects,
-    education,
-    skills,
-    certifications,
-    unclassified,
-    parseConfidence,
-    warnings,
-    extractor: 2,
+    id, title: inlineCompany?.[1] ?? entry.header, company, dates: entry.dates,
+    location: location.join(' | '), bullets, tech, notes,
   };
 }
 
-/* ── Serialisation ─────────────────────────────────────────────────────── */
-
-function experienceBlock(e: ResumeExperience): string {
-  const lines: string[] = [];
-  if (e.title) lines.push(e.title);
-  if (e.company) lines.push(e.company);
-  const dates = e.dates;
-  if (dates) lines.push(dates);
-  for (const b of e.bullets.filter(Boolean)) lines.push(`• ${b}`);
-  return lines.join('\n');
+function readProject(entry: Entry, id: string): ResumeProject {
+  const { bullets, tech, notes } = readBody(entry.body);
+  const links = [...entry.header.matchAll(/<(https?:\/\/[^>]+)>/gi)].map((match) => match[1]);
+  return {
+    id, title: entry.header.replace(/\s*<https?:\/\/[^>]+>/gi, ''), dates: entry.dates, tech, bullets, links, notes,
+  };
 }
 
-function projectBlock(p: ResumeProject): string {
-  const lines: string[] = [];
-  if (p.title) lines.push(p.title);
-  if (p.tech) lines.push(`Technologies: ${p.tech}`);
-  if (p.dates) lines.push(p.dates);
-  for (const b of p.bullets.filter(Boolean)) lines.push(`• ${b}`);
-  return lines.join('\n');
+function readEducation(entry: Entry, id: string): ResumeEducation {
+  const inline = degreePattern.test(entry.header) ? /^(.+?),\s*(.+)$/.exec(entry.header) : null;
+  const [school, ...location] = (inline?.[2] ?? entry.header).split(/\s+\|\s*/);
+  const body = [...entry.body];
+  const degreeLine = inline?.[1] ?? (school && body[0] && !bulletPattern.test(body[0]) &&
+    !techPattern.test(body[0].trim()) && (!gradePattern.test(body[0]) || degreePattern.test(body[0].trim()))
+    ? body.shift()!.trim() : '');
+  const gradeAt = degreeLine.search(gradePattern);
+  if (gradeAt >= 0) body.unshift(degreeLine.slice(gradeAt));
+  return {
+    id, institution: school, degree: (gradeAt < 0 ? degreeLine : degreeLine.slice(0, gradeAt)).trim(),
+    dates: entry.dates, location: location.join(' | '), details: body.map((line) => line.trim()).join('\n'),
+  };
 }
 
-function educationBlock(e: ResumeEducation): string {
-  const lines: string[] = [];
-  if (e.institution) lines.push(e.institution);
-  if (e.degree) lines.push(e.degree);
-  if (e.dates) lines.push(e.dates);
-  if (e.details) lines.push(`• ${e.details}`);
-  return lines.join('\n');
+function readSkills(lines: string[], data: StructuredResume) {
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const category = /^([^:：]+)[:：]\s*(.*)$/.exec(line);
+    if (category) {
+      data.skillGroups ??= [];
+      data.skillGroups.push({ label: category[1].trim(), values: splitSkills(category[2]) });
+    } else if (data.skillGroups?.length) {
+      data.skillGroups.at(-1)!.values.push(...splitSkills(line));
+    } else {
+      data.skills.push(...splitSkills(line));
+    }
+  }
 }
 
-/** Serialise StructuredResume back to plain text (ATS-friendly). */
+function splitSkills(text: string) {
+  return text.trim().replace(/^[•●◦▪▫]\s*/, '').split(/\s*[,;|•·]\s*/).filter(Boolean);
+}
+
+export function parseStructuredResume(text: string): StructuredResume {
+  const data = emptyStructuredResume();
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const sections: { title: string; kind: ResumeSectionKind | 'extra'; lines: string[] }[] = [];
+  const header: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    const current = sections.at(-1);
+    // "Languages" in a grouped Skills block is a category unless separated.
+    const skillLabel = current?.kind === 'skills' && raw.trim().endsWith(':') && !aliases.has(headingKey(raw)) &&
+      !otherAliases.has(headingKey(raw));
+    const kind = skillLabel ? null : sectionKind(raw);
+    if (kind || (current && !skillLabel && isUnknownHeading(lines, i, current.lines))) {
+      sections.push({ title: raw.trim().replace(/[:：]$/, ''), kind: kind ?? 'extra', lines: [] });
+    } else {
+      (current?.lines ?? header).push(raw);
+    }
+  }
+
+  if (!sections.length) {
+    data.unclassified = lines.filter((line) => line.trim());
+    data.parseConfidence = 'low';
+    data.warnings = [text.trim()
+      ? 'No reliable section headings were found. Review the extracted text below.'
+      : 'No selectable text was found. Try a text-based PDF or Word document.'];
+    return data;
+  }
+
+  parseHeader(header, data);
+  for (const { title, kind, lines: body } of sections) {
+    if (kind === 'extra') {
+      if (headingKey(title) === 'unclassified') {
+        data.unclassified.push(...body.filter((line) => line.trim()));
+        continue;
+      }
+      const id = `section-${data.customSections?.length ?? 0}`;
+      (data.customSections ??= []).push({ id, title, items: body.filter((line) => line.trim()) });
+      (data.sectionOrder ??= []).push({ kind, id, title });
+      continue;
+    }
+    if (!data.sectionOrder?.some((section) => section.kind === kind)) {
+      (data.sectionOrder ??= []).push({ kind, title });
+    }
+    switch (kind) {
+      case 'summary': data.summary = [data.summary, body.join('\n').trim()].filter(Boolean).join('\n'); break;
+      case 'experience':
+        for (const entry of splitEntries(body, kind)) data.experience.push(readExperience(entry, `exp-${data.experience.length}`));
+        break;
+      case 'projects':
+        for (const entry of splitEntries(body, kind)) data.projects.push(readProject(entry, `proj-${data.projects.length}`));
+        break;
+      case 'education':
+        for (const entry of splitEntries(body, kind)) data.education.push(readEducation(entry, `edu-${data.education.length}`));
+        break;
+      case 'skills': readSkills(body, data); break;
+      case 'certifications': data.certifications.push(...body.filter((line) => line.trim()).map((line) => bulletText(line) ?? line.trim())); break;
+    }
+  }
+  return data;
+}
+
+export function formatResumeBullet(text: string): string {
+  const indent = text.startsWith('  ') ? '  ' : '';
+  const content = text.trim();
+  return indent + (/^\d+[.)]\s/.test(content) ? content : '• ' + content);
+}
+
+interface SectionBlock {
+  kind?: ResumeSectionKind | 'extra';
+  title: string;
+  lines: string[];
+  entryHeaders?: { index: number; dateIndex?: number }[];
+}
+
+export function sectionOrder(data: StructuredResume) {
+  const order = [...(data.sectionOrder ?? [])];
+  for (const [kind, names] of Object.entries(HEADINGS)) {
+    if (!order.some((section) => section.kind === kind)) {
+      order.push({ kind: kind as ResumeSectionKind, title: names[0] });
+    }
+  }
+  for (const section of data.customSections ?? []) {
+    if (!order.some((item) => item.kind === 'extra' && item.id === section.id)) {
+      order.push({ kind: 'extra', id: section.id, title: section.title });
+    }
+  }
+  return order;
+}
+
+export function resumeSectionBlocks(source: StructuredResume): SectionBlock[] {
+  const data = visibleResume(source);
+  const order = sectionOrder(data);
+  const withBullets = (bullets: string[]) => bullets.filter((line) => line.trim()).map(formatResumeBullet);
+  return order.flatMap((section): SectionBlock[] => {
+    let lines: string[];
+    let title = section.title;
+    const entryHeaders: NonNullable<SectionBlock['entryHeaders']> = [];
+    const entryLines = (entries: { title: string; dates: string; body: string[] }[]) =>
+      entries.reduce<string[]>((result, entry) => {
+        if (![entry.title, entry.dates, ...entry.body].some(line => line.trim())) return result;
+        if (result.length) result.push('');
+        if (entry.title) entryHeaders.push({
+          index: result.length,
+          dateIndex: entry.dates ? result.length + 1 : undefined,
+        });
+        result.push(...[entry.title, entry.dates, ...entry.body].flatMap((line) =>
+          line ? line.split('\n') : [],
+        ));
+        return result;
+      }, []);
+    switch (section.kind) {
+      case 'summary': lines = data.summary.split('\n'); break;
+      case 'experience':
+        lines = entryLines(data.experience.map((entry) => ({
+          title: entry.title, dates: entry.dates,
+          body: [[entry.company, entry.location].filter(Boolean).join(' | '), ...(entry.notes ?? []),
+            ...withBullets(entry.bullets), entry.tech?.trim() ? 'Technologies / Skills Used: ' + entry.tech : ''],
+        })));
+        break;
+      case 'education':
+        lines = entryLines(data.education.map((entry) => ({
+          title: [entry.institution, entry.location].filter(Boolean).join(' | '), dates: entry.dates,
+          body: [entry.degree, entry.details],
+        })));
+        break;
+      case 'projects':
+        lines = entryLines(data.projects.map((entry) => ({
+          title: [entry.title, ...(entry.links ?? []).filter(url => url.trim()).map((url) => '<' + url + '>')].filter(Boolean).join(' '),
+          dates: entry.dates,
+          body: [...(entry.notes ?? []), ...withBullets(entry.bullets), entry.tech?.trim() ? 'Technologies / Tools Used: ' + entry.tech : ''],
+        })));
+        break;
+      case 'skills':
+        lines = [
+          data.skills.map(value => value.trim()).filter(Boolean).join(', '),
+          ...(data.skillGroups ?? []).filter(group => group.values.some(value => value.trim())).map(({ label, values }) => (label.trim() ? label + ': ' : '') + values.map(value => value.trim()).filter(Boolean).join(', ')),
+        ].filter(Boolean);
+        break;
+      case 'certifications': lines = withBullets(data.certifications); break;
+      case 'extra': {
+        const extra = data.customSections?.find((item) => item.id === section.id);
+        if (!extra || extra.hidden) return [];
+        title = extra.title;
+        lines = extra.items;
+        break;
+      }
+    }
+    return lines.some((line) => line.trim()) ? [{ title, lines, entryHeaders, kind: section.kind }] : [];
+  }).concat(data.unclassified.some((line) => line.trim())
+    ? [{ title: 'Unclassified', lines: data.unclassified }]
+    : []);
+}
+
+export function resumeDisplayRows(section: SectionBlock) {
+  const headers = new Map(section.entryHeaders?.map((entry) => [entry.index, entry]));
+  const dates = new Set(section.entryHeaders?.map((entry) => entry.dateIndex));
+  return section.lines.flatMap((text, index) => {
+    if (dates.has(index)) return [];
+    const header = headers.get(index);
+    return [{ text, bold: Boolean(header), right: header?.dateIndex === undefined ? '' : section.lines[header.dateIndex] }];
+  });
+}
+
+export function resumeContactLines(data: StructuredResume): string[] {
+  const { email, phone, links, extra } = data.personalInfo;
+  return [email, phone, ...links.map((url, i) => {
+    const label = data.personalInfo.linkDetails?.[i]?.label.trim();
+    return url.trim() && label ? label + ' <' + url + '>' : url;
+  }), ...(extra ?? [])].filter(item => item.trim());
+}
+
 export function serializeStructuredResume(data: StructuredResume): string {
-  const parts: string[] = [];
-
-  const header = [
-    data.personalInfo.name,
-    data.personalInfo.email,
-    data.personalInfo.phone,
-    ...data.personalInfo.links,
-  ].filter(Boolean);
-  if (header.length > 0) parts.push(header.join('\n'));
-
-  if (data.summary) parts.push(['Summary', data.summary].join('\n'));
-
-  if (data.experience.length > 0) {
-    parts.push(['Experience', ...data.experience.map(experienceBlock)].join('\n\n'));
-  }
-
-  if (data.projects.length > 0) {
-    parts.push(['Projects', ...data.projects.map(projectBlock)].join('\n\n'));
-  }
-
-  if (data.education.length > 0) {
-    parts.push(['Education', ...data.education.map(educationBlock)].join('\n\n'));
-  }
-
-  if (data.skills.length > 0) {
-    parts.push(['Skills', data.skills.join(', ')].join('\n'));
-  }
-
-  if (data.certifications.length > 0) {
-    parts.push(['Certifications', ...data.certifications].join('\n'));
-  }
-
-  if (data.unclassified.length > 0) {
-    parts.push(['Unclassified', ...data.unclassified].join('\n'));
-  }
-
-  return parts.join('\n\n');
+  const header = [data.personalInfo.name, data.personalInfo.headline, ...resumeContactLines(data)].filter(Boolean);
+  return [header.join('\n'), ...resumeSectionBlocks(data).map(({ title, lines }) =>
+    [title, ...lines.map(line => paragraph(line).text)].join('\n'))].filter(Boolean).join('\n\n');
 }

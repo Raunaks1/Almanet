@@ -1,108 +1,28 @@
-/**
- * AIDiffCard — Before vs. After diff for section-wise AI rewrites.
- *
- * Shows the original text and the AI-suggested rewrite side by side,
- * with Accept / Reject / Try again controls so nothing silently
- * overwrites user text or invents experience.
- *
- * Purely presentational; all state lives in the parent.
- */
-
-import React from 'react';
-import { ArrowRight, Sparkles, X, RefreshCw } from 'lucide-react';
-import type { AiMode } from '../../lib/ai';
+import { Button } from '../ui';
 import styles from './AIDiffCard.module.css';
 
-interface AIDiffCardProps {
-  /** The original text before AI rewrote it. */
+interface Props {
   before: string;
-  /** The AI-suggested rewrite. */
   after: string;
-  /** Which section/field is being edited (for the apply button label). */
-  targetLabel: string;
-  /** The AI mode used (for display). */
-  mode: AiMode;
-  /** Whether a rewrite request is in flight. */
-  busy: boolean;
-  /** Accept the rewrite and replace `before` with `after`. */
-  onAccept: () => void;
-  /** Reject and discard the rewrite. */
+  stale?: boolean;
+  blocked?: boolean;
+  onEdit: (value: string) => void;
   onReject: () => void;
-  /** Request another rewrite (same target, possibly different mode). */
-  onTryAgain: () => void;
+  onAccept: () => void;
 }
 
-const MODE_LABELS: Record<AiMode, string> = {
-  'add-impact': 'Add Impact / Metrics',
-  tighten: 'Tighten Wording',
-  'align-keywords': 'Align to Job Keywords',
-};
-
-export const AIDiffCard: React.FC<AIDiffCardProps> = ({
-  before,
-  after,
-  targetLabel,
-  mode,
-  busy,
-  onAccept,
-  onReject,
-  onTryAgain,
-}) => {
-  const modeLabel = MODE_LABELS[mode];
-
+export function AIDiffCard({ before, after, stale, blocked, onEdit, onReject, onAccept }: Props) {
   return (
-    <section className={styles.root} aria-label="AI rewrite preview">
-      <header className={styles.header}>
-        <span className={styles.modeBadge}>{modeLabel}</span>
-        <button
-          type="button"
-          className={styles.closeBtn}
-          onClick={onReject}
-          aria-label="Dismiss AI rewrite"
-        >
-          <X size={16} strokeWidth={1.75} aria-hidden="true" />
-        </button>
-      </header>
-
-      <div className={styles.columns}>
-        <div className={styles.column}>
-          <h4 className={styles.columnTitle}>Before</h4>
-          <div className={styles.textBox}>{before}</div>
-        </div>
-        <div className={styles.column}>
-          <h4 className={styles.columnTitle}>After (AI)</h4>
-          <div className={styles.textBox}>{after}</div>
-        </div>
+    <section className={styles.root} aria-label="Review suggested rewrite">
+      <div><strong>Original</strong><p>{before}</p></div>
+      <label><strong>Proposed wording</strong>
+        <textarea rows={4} value={after} onChange={event => onEdit(event.target.value)} />
+      </label>
+      {stale && <p role="status">The source changed. Discard this suggestion and request a fresh rewrite.</p>}
+      <div className={styles.actions}>
+        <Button type="button" size="sm" onClick={onAccept} disabled={blocked || stale || !after.trim()}>Apply to draft</Button>
+        <Button type="button" variant="secondary" size="sm" onClick={onReject}>Discard</Button>
       </div>
-
-      <footer className={styles.footer}>
-        <button
-          type="button"
-          className={styles.rejectBtn}
-          onClick={onReject}
-          disabled={busy}
-        >
-          Reject
-        </button>
-        <button
-          type="button"
-          className={styles.tryAgainBtn}
-          onClick={onTryAgain}
-          disabled={busy}
-        >
-          <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-          Try again
-        </button>
-        <button
-          type="button"
-          className={styles.acceptBtn}
-          onClick={onAccept}
-          disabled={busy}
-        >
-          <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
-          {busy ? 'Applying…' : `Apply to ${targetLabel}`}
-        </button>
-      </footer>
     </section>
   );
-};
+}

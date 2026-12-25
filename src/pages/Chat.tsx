@@ -4,15 +4,13 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ArrowLeft,
   Ban,
-  Hash,
   MessageCircle,
   MoreHorizontal,
   Pencil,
   Search,
   Send,
   Trash2,
-  User,
-  Users,
+  UserRound,
 } from 'lucide-react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
@@ -398,6 +396,7 @@ const Chat: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [showSearch, setShowSearch] = useState(false);
+  const [conversationFilter, setConversationFilter] = useState<'all' | 'batch' | 'dm'>('all');
 
   // UI-only state
   const [mobilePane, setMobilePane] = useState<'list' | 'thread'>('list');
@@ -410,6 +409,8 @@ const Chat: React.FC = () => {
   const endRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const listSearchRef = useRef<HTMLInputElement>(null);
+  const listTitleRef = useRef<HTMLHeadingElement>(null);
+  const threadTitleRef = useRef<HTMLHeadingElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const chatChannelRef = useRef<RealtimeChannel | null>(null);
 
@@ -1135,12 +1136,6 @@ const Chat: React.FC = () => {
     return ch.name;
   };
 
-  const getChannelIcon = (ch: ChannelWithMeta) => {
-    if (ch.type === 'dm') return <User size={16} strokeWidth={1.75} />;
-    if (ch.type === 'batch_branch') return <Hash size={16} strokeWidth={1.75} />;
-    return <Users size={16} strokeWidth={1.75} />;
-  };
-
   const formatTime = (dateStr: string) => {
     const d = new Date(dateStr);
     const now = new Date();
@@ -1244,8 +1239,10 @@ const Chat: React.FC = () => {
   }
 
   const messageGroups = groupMessagesByDate(messages);
-  const groupChannels = channels.filter((ch) => ch.type !== 'dm');
-  const dmChannels = channels.filter((ch) => ch.type === 'dm');
+  const groupChannels = conversationFilter === 'dm' ? [] : channels.filter((ch) => ch.type !== 'dm');
+  const dmChannels = conversationFilter === 'batch' ? [] : channels.filter((ch) => ch.type === 'dm');
+  const threadName = activeChannel ? getChannelDisplayName(activeChannel) : draftDm?.name ?? 'Chat';
+  const threadAvatar = activeChannel?.type === 'dm' ? activeChannel.dm_partner_avatar : draftDm?.avatar;
 
   const menuMessage = menuMessageId ? (messages.find((m) => m.id === menuMessageId) ?? null) : null;
   const canEditMenuMessage = Boolean(
@@ -1267,11 +1264,18 @@ const Chat: React.FC = () => {
           type="button"
           className={styles.row}
           aria-current={active ? 'true' : undefined}
-          onClick={() => { setDraftDm(null); setActiveChannelId(ch.id); setMobilePane('thread'); }}
+          onClick={() => {
+            setDraftDm(null);
+            setActiveChannelId(ch.id);
+            setMobilePane('thread');
+            if (window.matchMedia('(max-width: 720px)').matches) {
+              requestAnimationFrame(() => threadTitleRef.current?.focus({ preventScroll: true }));
+            }
+          }}
         >
           {active && (
             <motion.span
-              layoutId="chat-row-highlight"
+              layoutId={reduced ? undefined : 'chat-row-highlight'}
               className={styles.rowHighlight}
               aria-hidden="true"
               transition={reduced ? { duration: 0.12 } : SPRING}
@@ -1280,7 +1284,7 @@ const Chat: React.FC = () => {
           <span className={styles.rowInner}>
             <Avatar name={name} src={ch.type === 'dm' ? ch.dm_partner_avatar : undefined} size="sm" alt="" />
             <span className={styles.rowBody}>
-              <span className={styles.rowTop}>
+              <span className={cx(styles.rowTop, Boolean(ch.unread_count) && styles.rowUnread)}>
                 <span className={styles.rowName}>{name}</span>
                 {ch.last_message_at && <span className={styles.rowTime}>{formatTime(ch.last_message_at)}</span>}
               </span>
@@ -1320,7 +1324,11 @@ const Chat: React.FC = () => {
         <aside className={styles.listPane} aria-label="Conversations">
           <div className={styles.listHeader}>
             <div className={styles.listTitleRow}>
-              <h1 className={styles.listTitle}>Messages</h1>
+              <h1 ref={listTitleRef} tabIndex={-1} className={styles.listTitle}>Messages</h1>
+              <Button variant="tinted" size="sm" className={styles.composeAction} aria-label="New message"
+                title="New message" onClick={() => listSearchRef.current?.focus()}>
+                <Pencil size={16} strokeWidth={1.75} aria-hidden="true" />
+              </Button>
             </div>
             <div className={styles.searchBox}>
               <Search size={16} strokeWidth={1.75} className={styles.searchIcon} aria-hidden="true" />
@@ -1334,6 +1342,16 @@ const Chat: React.FC = () => {
                 onChange={(e) => { setSearchQuery(e.target.value); setShowSearch(true); }}
                 onFocus={() => setShowSearch(true)}
               />
+            </div>
+            <div className={styles.listFilters} role="group" aria-label="Filter conversations">
+              {([
+                ['all', 'All'],
+                ['batch', 'Batch groups'],
+                ['dm', 'Direct messages'],
+              ] as const).map(([value, label]) => (
+                <button key={value} type="button" aria-pressed={conversationFilter === value}
+                  onClick={() => setConversationFilter(value)}>{label}</button>
+              ))}
             </div>
           </div>
 
@@ -1372,23 +1390,25 @@ const Chat: React.FC = () => {
                   </div>
                 </div>
               ))
-            ) : channels.length === 0 ? (
+            ) : groupChannels.length === 0 && dmChannels.length === 0 ? (
               <div style={{ padding: '32px 20px', textAlign: 'center' }}>
                 <MessageCircle size={28} strokeWidth={1.75} style={{ color: 'var(--text-3)', margin: '0 auto 8px' }} aria-hidden="true" />
                 <p style={{ margin: 0, font: 'var(--type-headline)', fontSize: 16, color: 'var(--text)' }}>No conversations</p>
-                <p style={{ margin: '4px 0 0', font: 'var(--type-footnote)', color: 'var(--text-2)' }}>Search for classmates to start chatting.</p>
+                <p style={{ margin: '4px 0 0', font: 'var(--type-footnote)', color: 'var(--text-2)' }}>
+                  {conversationFilter === 'all' ? 'Search for classmates to start chatting.' : 'No conversations in this category.'}
+                </p>
               </div>
             ) : (
               <>
                 {groupChannels.length > 0 && (
                   <div>
-                    <div className={styles.sectionLabel}>Batch groups</div>
+                    <h2 className={styles.sectionLabel}>Batch groups</h2>
                     {renderRows(groupChannels)}
                   </div>
                 )}
                 {dmChannels.length > 0 && (
                   <div>
-                    <div className={styles.sectionLabel}>Direct messages</div>
+                    <h2 className={styles.sectionLabel}>Direct messages</h2>
                     {renderRows(dmChannels)}
                   </div>
                 )}
@@ -1410,17 +1430,20 @@ const Chat: React.FC = () => {
           ) : (
             <>
               <header className={styles.threadHeader}>
-                <button type="button" className={styles.backBtn} aria-label="Back to conversations" onClick={() => setMobilePane('list')}>
+                <button type="button" className={styles.backBtn} aria-label="Back to conversations" onClick={() => {
+                  setMobilePane('list');
+                  requestAnimationFrame(() => listTitleRef.current?.focus({ preventScroll: true }));
+                }}>
                   <ArrowLeft size={18} strokeWidth={1.75} />
                 </button>
                 <Avatar
-                  name={activeChannel ? getChannelDisplayName(activeChannel) : 'Chat'}
-                  src={activeChannel?.type === 'dm' ? activeChannel.dm_partner_avatar : undefined}
+                  name={threadName}
+                  src={threadAvatar}
                   size="sm"
                   alt=""
                 />
                 <div className={styles.threadTitleWrap}>
-                  <h2 className={styles.threadTitle}>{activeChannel ? getChannelDisplayName(activeChannel) : 'Chat'}</h2>
+                  <h2 ref={threadTitleRef} tabIndex={-1} className={styles.threadTitle}>{threadName}</h2>
                   <p className={styles.threadSub}>
                     {typingUsers.length > 0 ? (
                       <span className={styles.typingHeader}>{formatTypingHeaderText(typingUsers, isGroupActive)}</span>
@@ -1431,11 +1454,13 @@ const Chat: React.FC = () => {
                     )}
                   </p>
                 </div>
-                <span style={{ color: 'var(--text-3)', display: 'inline-flex' }} aria-hidden="true">
-                  {activeChannel && getChannelIcon(activeChannel)}
-                </span>
+                <button type="button" className={styles.threadSearch} aria-label="Search people to message"
+                  onClick={() => listSearchRef.current?.focus()}>
+                  <Search size={17} strokeWidth={1.75} aria-hidden="true" />
+                </button>
                 {activeChannel?.type === 'dm' && activeChannel.dm_partner_id && (
                   <button type="button" className={styles.headerAction} onClick={() => navigate(`/profile/${activeChannel.dm_partner_id}`)}>
+                    <UserRound size={15} strokeWidth={1.75} aria-hidden="true" />
                     View profile
                   </button>
                 )}
@@ -1445,7 +1470,7 @@ const Chat: React.FC = () => {
                 {typingAnnouncement}
               </span>
 
-              <div className={styles.messages} ref={messagesContainerRef} aria-live="polite">
+              <div className={styles.messages} ref={messagesContainerRef} role="log" aria-label="Message history">
                 {loadError ? (
                   <div className={styles.emptyThread}>
                     <div className={styles.emptyThreadInner}>
@@ -1473,8 +1498,8 @@ const Chat: React.FC = () => {
                   <div className={styles.emptyThread}>
                     <div className={styles.emptyThreadInner}>
                       <div className={styles.emptyIcon}><MessageCircle size={28} strokeWidth={1.75} /></div>
-                      <h2 className={styles.emptyTitle}>No messages yet. Say hello.</h2>
-                      <p className={styles.emptyText}>Be the first to say hello.</p>
+                      <h2 className={styles.emptyTitle}>No messages yet</h2>
+                      <p className={styles.emptyText}>Send a message to say hello.</p>
                     </div>
                   </div>
                 ) : (

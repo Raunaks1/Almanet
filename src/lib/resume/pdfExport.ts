@@ -1,196 +1,146 @@
-/**
- * PDF export for the structured resume model.
- *
- * Renders the parsed ResumeData into a clean, ATS-friendly A4 document using
- * jsPDF's text layout (no canvas, no html2canvas). Runs entirely in the
- * browser; the resume text never leaves the device.
- */
-
+import { paragraph } from './editorModel';
 import { jsPDF } from 'jspdf';
-import type { ResumeData } from './resumeModel';
+import { DEFAULT_RESUME_PAGE } from '../../types/resume';
+import type { StructuredResume } from '../../types/resume';
+import { resumeContactLines, resumeDisplayRows, resumeSectionBlocks } from './structuredResumeParser';
 
-const MARGIN = 48;
-const PAGE_WIDTH = 595.28; // A4, points
-const PAGE_HEIGHT = 841.89;
+const linkPattern = /https?:\/\/[^\s<>]+/gi;
 
-type FontStyle = 'normal' | 'bold' | 'italic';
+export interface PaperLine {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  size: number;
+  style: string;
+  color: string;
+  rule?: boolean;
+}
 
-export function exportResumePdf(data: ResumeData): void {
-  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
-  const maxWidth = PAGE_WIDTH - MARGIN * 2;
-  let y = MARGIN;
+// Optional view hook for the editor. Wrapped lines and right-aligned dates
+// inherit their source row. The document header and section titles use -1.
+export function layoutResume(data: StructuredResume, onText?: (line: PaperLine, section: number, row: number) => void) {
+  const pages: PaperLine[][] = [[]];
+  let sectionIndex = -1;
+  let rowIndex = -1;
+  const studio = data.pageStyle?.template === 'studio';
+  const leading = data.pageStyle?.leading ?? 1.34;
+  const { width, height, margin, bodySize, family } = data.pageStyle ?? DEFAULT_RESUME_PAGE;
+  const orientation = width > height ? 'landscape' : 'portrait';
+  const doc = new jsPDF({ unit: 'pt', format: [width, height], orientation });
+  const font = family === 'serif' ? 'times' : 'helvetica';
+  const lineHeight = bodySize * leading;
+  let y = margin + bodySize * 1.8;
+  const ink = '#1d1d1f';
+  const accent = studio ? '#155b87' : ink;
+  function draw(text: string, x: number, size: number, style: string, color: string) {
+    doc.setTextColor(color);
+    doc.text(text, x, y);
+    const line = { text, x, y, size, style, color, width: doc.getTextWidth(text) };
+    pages.at(-1)!.push(line);
+    onText?.(line, sectionIndex, rowIndex);
+  }
 
-  const ensureSpace = (needed: number) => {
-    if (y + needed > PAGE_HEIGHT - MARGIN) {
+  function ensureSpace(space: number) {
+    if (y + space > height - margin) {
       doc.addPage();
-      y = MARGIN;
+      pages.push([]);
+      y = margin + bodySize;
     }
-  };
+  }
 
-  const write = (
+  function write(
     text: string,
-    size: number,
-    style: FontStyle = 'normal',
-    lineHeight = size * 1.4,
-    gapAfter = 0,
-  ) => {
-    if (!text) return;
+    { size = bodySize, style = 'normal', center = false, indent = 0, hanging = 0, right = '', color = ink }:
+    { size?: number; style?: string; center?: boolean; indent?: number; hanging?: number; right?: string; color?: string } = {},
+  ) {
+    if (!text.trim()) return;
+    doc.setFont(font, style);
     doc.setFontSize(size);
-    doc.setFont('helvetica', style);
-    const lines = doc.splitTextToSize(text, maxWidth) as string[];
-    for (const line of lines) {
-      ensureSpace(lineHeight);
-      doc.text(line, MARGIN, y);
-      y += lineHeight;
-    }
-    if (gapAfter > 0) y += gapAfter;
-  };
-
-  const sectionHeading = (title: string) => {
-    ensureSpace(40);
-    y += 8;
-    doc.setFontSize(10.5);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(40, 40, 40);
-    doc.text(title.toUpperCase(), MARGIN, y);
-    y += 5;
-    doc.setDrawColor(180, 180, 180);
-    doc.setLineWidth(0.75);
-    doc.line(MARGIN, y, PAGE_WIDTH - MARGIN, y);
-    y += 12;
-  };
-
-  const writeBullets = (bullets: string[]) => {
-    for (const raw of bullets) {
-      const bullet = raw.trim();
-      if (!bullet) continue;
-      doc.setFontSize(10.5);
-      doc.setFont('helvetica', 'normal');
-      const lines = doc.splitTextToSize(bullet, maxWidth - 14) as string[];
-      ensureSpace(lines.length * 14);
-      doc.text('•', MARGIN + 2, y);
-      for (const line of lines) {
-        ensureSpace(14);
-        doc.text(line, MARGIN + 14, y);
-        y += 14;
+    const step = size * leading;
+    const dateWidth = right ? doc.getTextWidth(right) + size : 0;
+    const available = width - margin * 2 - indent - hanging;
+    const alignRight = right && dateWidth < available * 0.45;
+    const maxWidth = available - (alignRight ? dateWidth : 0);
+    const links = Array.from(text.matchAll(linkPattern), (match) => ({
+      url: match[0], start: match.index, end: match.index + match[0].length,
+    }));
+    const lines: string[] = doc.splitTextToSize(text, maxWidth);
+    let offset = 0;
+    for (const [index, line] of lines.entries()) {
+      ensureSpace(step);
+      const x = center ? (width - doc.getTextWidth(line)) / 2 : margin + indent + (index ? hanging : 0);
+      draw(line, x, size, style, color);
+      if (!index && alignRight) {
+        doc.setFont(font, 'normal');
+        draw(right, width - margin - doc.getTextWidth(right), size, 'normal', ink);
+        doc.setFont(font, style);
       }
-      y += 2;
-    }
-  };
-
-  const writeEntryHeader = (title: string, subtitle: string, dates: string) => {
-    doc.setFontSize(12);
-    doc.setFont('helvetica', 'bold');
-    const titleLines = doc.splitTextToSize(title, maxWidth - 90) as string[];
-    ensureSpace(titleLines.length * 15);
-    for (const line of titleLines) {
-      ensureSpace(15);
-      doc.text(line, MARGIN, y);
-      y += 15;
-    }
-    if (dates) {
-      doc.setFontSize(10);
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(110, 110, 110);
-      doc.text(dates, PAGE_WIDTH - MARGIN, y - 15, { align: 'right' });
-      doc.setTextColor(20, 20, 20);
-    }
-    if (subtitle) write(subtitle, 10.5, 'italic', 14);
-  };
-
-  // ── Header ──
-  doc.setTextColor(20, 20, 20);
-  write(data.name || 'Your Name', 20, 'bold', 24, 2);
-  if (data.headline) write(data.headline, 12, 'normal', 16, 2);
-  if (data.contact.length > 0) {
-    doc.setTextColor(90, 90, 90);
-    write(data.contact.join('  •  '), 9.5, 'normal', 13, 4);
-    doc.setTextColor(20, 20, 20);
-  }
-
-  // ── Summary ──
-  if (data.summary) {
-    sectionHeading('Summary');
-    write(data.summary, 10.5, 'normal', 15, 4);
-  }
-
-  // ── Experience ──
-  if (data.experience.length > 0) {
-    sectionHeading('Experience');
-    for (const e of data.experience) {
-      writeEntryHeader(
-        e.title,
-        [e.company, e.location, e.employmentType].filter(Boolean).join('  ·  '),
-        [e.startDate, e.endDate].filter(Boolean).join(' — '),
-      );
-      if (e.techStack.length > 0) {
-        doc.setFontSize(9.5);
-        doc.setFont('helvetica', 'italic');
-        doc.setTextColor(90, 90, 90);
-        const techLines = doc.splitTextToSize(e.techStack.join('  ·  '), maxWidth) as string[];
-        for (const line of techLines) {
-          ensureSpace(13);
-          doc.text(line, MARGIN, y);
-          y += 13;
+      const lineStart = text.indexOf(line, offset);
+      if (lineStart >= 0) {
+        offset = lineStart + line.length;
+        for (const link of links) {
+          const start = Math.max(lineStart, link.start) - lineStart;
+          const end = Math.min(offset, link.end) - lineStart;
+          if (end > start) {
+            doc.link(x + doc.getTextWidth(line.slice(0, start)), y - size,
+              doc.getTextWidth(line.slice(start, end)), step, { url: link.url });
+          }
         }
-        doc.setTextColor(20, 20, 20);
       }
-      writeBullets(e.bullets);
-      y += 8;
+      y += step;
     }
+    if (right && !alignRight) write(right, { size });
   }
 
-  // ── Projects ──
-  if (data.projects.length > 0) {
-    sectionHeading('Projects');
-    for (const p of data.projects) {
-      writeEntryHeader(p.title, '', '');
-      if (p.techStack.length > 0) {
-        doc.setFontSize(9.5);
-        doc.setFont('helvetica', 'italic');
-        doc.setTextColor(90, 90, 90);
-        const techLines = doc.splitTextToSize(p.techStack.join('  ·  '), maxWidth) as string[];
-        for (const line of techLines) {
-          ensureSpace(13);
-          doc.text(line, MARGIN, y);
-          y += 13;
-        }
-        doc.setTextColor(20, 20, 20);
+  write(data.personalInfo.name, { size: bodySize * 1.8, style: 'bold', center: !studio, color: accent });
+  write(data.personalInfo.headline, { style: 'italic', center: !studio });
+  write(resumeContactLines(data).join(' | '), { size: bodySize * 0.95, center: !studio });
+
+  for (const section of resumeSectionBlocks(data)) {
+    sectionIndex++;
+    rowIndex = -1;
+    ensureSpace(lineHeight * 3);
+    y += lineHeight * 0.45;
+    write(section.title, { size: bodySize * 1.12, style: 'bold', color: accent });
+    doc.setLineWidth(0.5);
+    const ruleY = y - lineHeight * 0.7;
+    y += lineHeight * 0.2;
+    if (!studio) {
+      doc.line(margin, ruleY, width - margin, ruleY);
+      pages.at(-1)!.push({ rule: true, text: '', x: margin, y: ruleY, width: width - 2 * margin, size: 0, style: '', color: ink });
+    }
+    for (const { text: line, bold, right } of resumeDisplayRows(section)) {
+      rowIndex++;
+      if (!line.trim()) {
+        y += lineHeight * 0.35;
+        continue;
       }
-      writeBullets(p.bullets);
-      y += 8;
+      const nested = line.startsWith('  ');
+      const bullet = /^(?:[•●◦▪▫‣⁃*-]|\d+[.)])\s/.test(line.trim());
+      const rich = paragraph(line.trim());
+      write(rich.text, { indent: nested ? 18 : bullet ? 8 : 0, hanging: bullet ? 9 : 0, style: bold ? 'bold' : rich.style, right });
     }
   }
+  return { doc, pages, width, height, family };
+}
 
-  // ── Education ──
-  if (data.education.length > 0) {
-    sectionHeading('Education');
-    for (const e of data.education) {
-      writeEntryHeader(e.school, e.degree, e.dates);
-      writeBullets(e.details);
-      y += 8;
-    }
+export function createResumePdf(data: StructuredResume): jsPDF {
+  return layoutResume(data).doc;
+}
+
+export function fitResume(data: StructuredResume) {
+  const current = data.pageStyle ?? DEFAULT_RESUME_PAGE;
+  for (const scale of [1, 0.97, 0.94, 0.91, 0.88]) {
+    const pageStyle = { ...current, leading: 1.2, margin: Math.min(current.margin, 32),
+      bodySize: Math.max(10, Math.round(current.bodySize * scale * 10) / 10) };
+    const next = { ...data, pageStyle };
+    if (createResumePdf(next).getNumberOfPages() === 1) return next;
   }
+  return null;
+}
 
-  // ── Skills ──
-  if (data.skills.length > 0) {
-    sectionHeading('Skills');
-    write(data.skills.join('  ·  '), 10.5, 'normal', 15, 4);
-  }
-
-  // ── Certifications ──
-  if (data.certifications.length > 0) {
-    sectionHeading('Certifications');
-    for (const c of data.certifications) {
-      write(`•  ${c}`, 10.5, 'normal', 15, 2);
-    }
-  }
-
-  const fileName =
-    (data.name || 'resume')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '') || 'resume';
-
-  doc.save(`${fileName}.pdf`);
+export function exportResumePdf(data: StructuredResume): void {
+  const name = (data.documentTitle || data.personalInfo.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  createResumePdf(data).save((name || 'resume') + '-edited.pdf');
 }

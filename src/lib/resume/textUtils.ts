@@ -32,12 +32,12 @@ export function normalizeKeepLines(text: string): string {
 
 export const HEADINGS = new Set([
   'summary', 'objective', 'profile', 'professional summary', 'career objective',
-  'experience', 'work experience', 'employment', 'professional experience',
+  'experience', 'work experience', 'work experiences', 'employment', 'professional experience',
   'internships', 'internship', 'projects', 'project', 'key projects', 'academic projects',
   'skills', 'technical skills', 'technologies', 'tools',
-  'education', 'academic background',
+  'education', 'educations', 'academic background',
   'certifications', 'certifications & licenses', 'licenses',
-  'achievements', 'achievements & awards', 'awards', 'honors',
+  'achievements', 'achievements & awards', 'awards & achievements', 'awards', 'honors',
   'leadership', 'volunteer', 'volunteering', 'publications', 'references',
 ]);
 
@@ -54,7 +54,7 @@ export function detectSections(text: string): SectionRange[] {
 
   for (const line of lines) {
     const trimmed = line.trim();
-    const lower = trimmed.toLowerCase();
+    const lower = trimmed.toLowerCase().replace(/[:：]$/, '').trim();
     const isKnown = HEADINGS.has(lower);
     const looksLike = HEADING_RE.test(trimmed) && trimmed.length <= 50 && !/\s{2,}/.test(trimmed);
 

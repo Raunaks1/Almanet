@@ -1,3 +1,5 @@
+import { useNavigate } from 'react-router-dom';
+import { createdResumePath } from '../lib/resume/createdResumes';
 import React, { useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
@@ -154,6 +156,7 @@ function buildJobFromPost(post: JobPost): Job {
 }
 
 const Jobs: React.FC = () => {
+  const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedType, setSelectedType] = useState<string>('All');
   const [selectedSort, setSelectedSort] = useState<string>('match'); // default to match score
@@ -350,6 +353,10 @@ const Jobs: React.FC = () => {
         subtitle="Opportunities shared by the Almanet community."
         actions={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button variant="tinted" iconLeft={<Plus size={16} strokeWidth={1.75} />}
+              onClick={() => navigate(createdResumePath(crypto.randomUUID()))}>
+              Create resume
+            </Button>
             <Button
               variant="tinted"
               iconLeft={<FileText size={16} strokeWidth={1.75} />}

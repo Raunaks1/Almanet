@@ -28,6 +28,12 @@ export interface ATSReadinessResult {
   hasPhone: boolean;
 }
 
+// Ignore common date ranges and avoid joining digits across paragraph breaks.
+function containsPhone(text: string) {
+  const withoutYears = text.replace(/\b(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}\b/g, '');
+  return /(?:\+?\d[ \t().-]*){8,}/.test(withoutYears);
+}
+
 /** Build the list of rule-based ATS issues from resume text. */
 export function computeATSIssues(text: string): ATSIssue[] {
   const safeText = text == null ? '' : text;
@@ -141,7 +147,7 @@ export function computeATSIssues(text: string): ATSIssue[] {
 
   // ── Contact issues ──
   const hasEmail = /\S+@\S+\.\S+/.test(safeText);
-  const hasPhone = /(\+?\d[\d\s-]{7,})/.test(safeText);
+  const hasPhone = containsPhone(safeText);
   if (!hasEmail) {
     issues.push({
       id: 'ats-missing-email',
@@ -218,7 +224,7 @@ export function computeATSReadiness(text: string): ATSReadinessResult {
   const bullets = splitBullets(safeText);
   const wordCount = safeText.split(/\s+/).filter((w) => w.length > 0).length;
   const hasEmail = /\S+@\S+\.\S+/.test(safeText);
-  const hasPhone = /(\+?\d[\d\s-]{7,})/.test(safeText);
+  const hasPhone = containsPhone(safeText);
   const score = computeATSScore(issues, wordCount);
 
   return { score, issues, sections, bullets, wordCount, hasEmail, hasPhone };

@@ -1,0 +1,26 @@
+[
+  {
+    "url": "https://careerzenith.ai/_next/static/chunks/1019-43cbd1c131cf7436.js?dpl=dpl_AGnJ41NfhM48YQyAeGM8NzgEXQEu",
+    "file": "13509c128805-1019-43cbd1c131cf7436.js",
+    "bytes": 547848,
+    "sha256": "75ecc3eef4142e8f08040b81bae98ee4721672ac12dc0ee1d52bbcc1b467eab7"
+  },
+  {
+    "url": "https://careerzenith.ai/_next/static/chunks/2230-ab6897b60c14ac0a.js?dpl=dpl_AGnJ41NfhM48YQyAeGM8NzgEXQEu",
+    "file": "5542126c56c1-2230-ab6897b60c14ac0a.js",
+    "bytes": 92100,
+    "sha256": "33ce71a11a2b1d8763f9d49668bdcd5a280736c45e04dc6640f20ca693490cdd"
+  },
+  {
+    "url": "https://careerzenith.ai/_next/static/chunks/app/dashboard/page-7fcd2a92fdf34d11.js?dpl=dpl_AGnJ41NfhM48YQyAeGM8NzgEXQEu",
+    "file": "ec2228a92904-page-7fcd2a92fdf34d11.js",
+    "bytes": 36183,
+    "sha256": "da52d1496a60a90c0b09505039a9fdd6196f754926e52c343fe3cf9cadc5bcaa"
+  },
+  {
+    "url": "https://careerzenith.ai/_next/static/chunks/app/job-board/page-b4b92c26abe6a4c1.js?dpl=dpl_AGnJ41NfhM48YQyAeGM8NzgEXQEu",
+    "file": "1b61708554c5-page-b4b92c26abe6a4c1.js",
+    "bytes": 36391,
+    "sha256": "d5d001e70e9c8ddb437c877e2133a9bcfe06fb743bd48ad081e0e0416de92b11"
+  }
+]

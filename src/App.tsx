@@ -16,6 +16,7 @@ const Forums = lazy(() => import('./pages/Forums'));
 const Jobs = lazy(() => import('./pages/Jobs'));
 const Optimise = lazy(() => import('./pages/Optimise'));
 const Events = lazy(() => import('./pages/Events'));
+const CreateResume = lazy(() => import('./pages/CreateResume'));
 const ResumeEditor = lazy(() => import('./pages/ResumeEditor'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const Chat = lazy(() => import('./pages/Chat'));
@@ -39,6 +40,7 @@ function RouteTitle() {
     else if (pathname === '/forums') page = 'Forums';
     else if (pathname === '/jobs') page = 'Jobs';
     else if (pathname.startsWith('/jobs/') && pathname.includes('/optimise')) page = 'Resume Optimization';
+    else if (pathname.startsWith('/jobs/resumes/')) page = 'Create Resume';
     else if (pathname.startsWith('/jobs/') && pathname.includes('/editor')) page = 'Resume Editor';
     else if (pathname === '/events') page = 'Events';
     else if (pathname === '/chat' || pathname.startsWith('/chat/')) page = 'Messages';
@@ -118,6 +120,7 @@ function App() {
                 <Route path="/forums" element={<VerificationGate><Forums /></VerificationGate>} />
                 <Route path="/jobs" element={<VerificationGate><Jobs /></VerificationGate>} />
                 <Route path="/jobs/:jobId/optimise" element={<Optimise />} />
+                <Route path="/jobs/resumes/:draftId" element={<VerificationGate><CreateResume /></VerificationGate>} />
                 <Route path="/jobs/:jobId/editor" element={<VerificationGate><ResumeEditor /></VerificationGate>} />
                 <Route path="/events" element={<VerificationGate><Events /></VerificationGate>} />
                 <Route path="/chat" element={<VerificationGate><Chat /></VerificationGate>} />

@@ -35,7 +35,7 @@ describe('rebuildPageLines', () => {
   });
 
   it('starts a new line when the y coordinate changes', () => {
-    const lines = rebuildPageLines([makeItem('First', 0, 100), makeItem('Second', 0, 112)]);
+    const lines = rebuildPageLines([makeItem('Second', 0, 100), makeItem('First', 0, 112)]);
     expect(lines.map((l) => l.text)).toEqual(['First', 'Second']);
   });
 
@@ -50,13 +50,24 @@ describe('rebuildPageLines', () => {
   });
 
   it('adds a blank line between paragraphs when the vertical gap is large', () => {
-    const lines = rebuildPageLines([makeItem('First', 0, 100), makeItem('Second', 0, 200)]);
+    const lines = rebuildPageLines([makeItem('Second', 0, 100), makeItem('First', 0, 200)]);
     expect(lines.map((l) => l.text)).toEqual(['First', '', 'Second']);
   });
 
-  it('handles hasEOL as a line break', () => {
-    const lines = rebuildPageLines([makeItem('First', 0, 100, 12, true), makeItem('Second', 0, 100, 12, true)]);
-    expect(lines.map((l) => l.text)).toEqual(['First', 'Second']);
+  it('keeps a right-aligned date on the same row despite its stream EOL', () => {
+    const lines = rebuildPageLines([makeItem('Engineer', 40, 100), makeItem('Jan 2022 – Present', 420, 100, 12, true)]);
+    expect(lines.map((l) => l.text)).toEqual(['Engineer Jan 2022 – Present']);
+  });
+
+  it('keeps repeated labels separate when reading columns', () => {
+    const lines = rebuildPageLines([
+      makeItem('PROJECTS', 40, 420), makeItem('SKILLS', 300, 420),
+      makeItem('Demo project', 40, 405), makeItem('Tools: Git', 300, 405),
+      makeItem('• Released a demo.', 40, 390), makeItem('Languages: Rust', 300, 390),
+    ]);
+    expect(lines.map((l) => l.text)).toEqual([
+      'PROJECTS', 'Demo project', '• Released a demo.', 'SKILLS', 'Tools: Git', 'Languages: Rust',
+    ]);
   });
 
   it('returns an empty array for no items', () => {

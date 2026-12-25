@@ -11,36 +11,96 @@ export interface PersonalInfo {
   email: string;
   phone: string;
   links: string[];
+  linkDetails?: LinkDetail[];
   headline: string;
+  extra?: string[];
 }
 
-export interface ResumeEducation {
+export interface LinkDetail {
+  label: string;
+  type: 'Website' | 'LinkedIn' | 'GitHub';
+}
+
+export interface EntryOptions {
+  hidden?: boolean;
+  current?: boolean;
+  yearsOnly?: boolean;
+}
+
+export interface EditorJob {
+  id: string;
+  title: string;
+  company: string;
+  description: string;
+  url?: string;
+  required?: string;
+  optional?: string;
+  confirmed?: string[];
+  analysedAt?: string;
+  savedScore?: number;
+}
+
+export interface ResumeEducation extends EntryOptions {
   id: string;
   institution: string;
+  location?: string;
   degree: string;
   dates: string;
   details: string;
 }
 
-export interface ResumeExperience {
+export interface ResumeExperience extends EntryOptions {
   id: string;
   title: string;
   company: string;
+  tech?: string;
+  notes?: string[];
   /** Optional location (e.g. "Pune, India") shown under the company. */
   location?: string;
   dates: string;
   bullets: string[];
 }
 
-export interface ResumeProject {
+export interface ResumeProject extends EntryOptions {
   id: string;
   title: string;
   tech: string;
+  links?: string[];
+  notes?: string[];
   dates: string;
   bullets: string[];
 }
 
+export type ResumeSectionKind = 'summary' | 'education' | 'experience' | 'projects' | 'skills' | 'certifications';
+
+export const DEFAULT_RESUME_PAGE = {
+  width: 595.28, height: 841.89, margin: 48, bodySize: 10.5, family: 'sans-serif',
+} as const;
+
+export interface ResumePageStyle {
+  template?: 'classic' | 'studio';
+  leading?: number;
+  width: number;
+  height: number;
+  margin: number;
+  bodySize: number;
+  family: 'serif' | 'sans-serif';
+}
+
 export interface StructuredResume {
+  documentTitle?: string;
+  hiddenSections?: ResumeSectionKind[];
+  hiddenCertifications?: number[];
+  ignoredChecks?: string[];
+  analyses?: EditorJob[];
+  selectedAnalysis?: string;
+  pageStyle?: ResumePageStyle;
+  skillGroups?: { label: string; values: string[]; hidden?: boolean }[];
+  customSections?: { id?: string; title: string; items: string[]; hiddenItems?: number[]; hidden?: boolean }[];
+  sectionOrder?: (
+    | { kind: ResumeSectionKind; title: string }
+    | { kind: 'extra'; id?: string; title: string }
+  )[];
   personalInfo: PersonalInfo;
   summary: string;
   education: ResumeEducation[];
@@ -51,7 +111,7 @@ export interface StructuredResume {
   unclassified: string[];
   parseConfidence: 'high' | 'medium' | 'low';
   warnings: string[];
-  /** Extractor version marker — 2 means geometry-aware line reconstruction was used. */
+  /** Version of extraction from uploaded file bytes, when verified by the caller. */
   extractor?: number;
 }
 

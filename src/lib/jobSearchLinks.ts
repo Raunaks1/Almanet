@@ -89,7 +89,7 @@ const SITES: Array<{
   },
   {
     id: 'workatastartup',
-    name: 'Y Combinator (Work at a Startup)',
+    name: 'Y Combinator',
     internshipStyle: true,
     generalUrl: 'https://www.workatastartup.com/jobs',
     searchUrl: () => 'https://www.workatastartup.com/jobs',

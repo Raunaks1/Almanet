@@ -1,313 +1,252 @@
-/**
- * ResumeEditor — full-page Editor Mode for the Resume Optimization Studio.
- *
- * Hosts the split-screen resume editor (structured forms on the left, live
- * A4-style preview on the right) as a dedicated route below the App Shell.
- *
- * Edits live in React state and are serialised to localStorage on save so they
- * survive navigation back to the Optimise analysis page. The Supabase schema is
- * untouched.
- */
-
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useResumes } from '../lib/resume/useResumes';
-import { computeATSReadiness } from '../lib/resume/atsLogic';
-import { analyzeResume, buildAnalysisJob } from '../lib/resume/analyzeResume';
-import { parseRawTextToStructured, serializeStructuredResume } from '../lib/resume/parseResume';
+import { validLink } from '../lib/resume/editorModel';
+import { parseRawTextToStructured } from '../lib/resume/parseResume';
 import { exportResumePdf } from '../lib/resume/pdfExport';
 import { fetchResumeFile } from '../lib/resume/fetchResumeFile';
+import { createResumeReadGuard, readResumeDraft, resumeDraftKey, writeResumeDraft } from '../lib/resume/editorDraft';
 import { updateResumeContent } from '../lib/resumes';
-import { extractResumeText } from '../lib/extractResumeText';
-import {
-  clearPendingAiRewrite,
-  readEditorJobContext,
-  readPendingAiRewrite,
-  splitTextToBullets,
-} from '../lib/ai';
-import type { EditorJobContext, PendingAiRewrite } from '../lib/ai';
-import type { ResumeData } from '../lib/resume/resumeModel';
-import type { StructuredResume, ResumeExperience, ResumeProject, ResumeEducation } from '../types/resume';
+import type { Resume } from '../lib/resumes';
+import { extractResumeDocument, RESUME_EXTRACTOR_VERSION } from '../lib/extractResumeText';
+import { clearPendingAiRewrite, readEditorJobContext, readPendingAiRewrite, splitTextToBullets } from '../lib/ai';
+import type { PendingAiRewrite } from '../lib/ai';
+import type { StructuredResume } from '../types/resume';
 import { ResumeEditorLayout } from '../components/resume/ResumeEditorLayout';
 import { useMediaQuery } from '../components/ui/useMediaQuery';
 import { useToast } from '../components/ui';
 import styles from './ResumeEditor.module.css';
 
-type PreviewMode = 'original' | 'optimised';
+function readHandoff(resumeId: string, type: 'source' | 'issue') {
+  try { return localStorage.getItem(`almanet_editor_${type}_${resumeId}`); }
+  catch { return null; }
+}
 
-export const ResumeEditor: React.FC = () => {
+/** Apply only to the block the user picked, even if re-extraction changed entry order. */
+function applyRewrite(data: StructuredResume, reference: StructuredResume, pending: PendingAiRewrite | null): StructuredResume {
+  if (!pending?.source) return data;
+  if (pending.target.kind === 'summary') {
+    return !data.hiddenSections?.includes('summary') && pending.source === data.summary.trim() && data.summary === reference.summary ? { ...data, summary: pending.text.replace(/\s+/g, ' ').trim() } : data;
+  }
+  const field = pending.target.kind === 'experience' ? 'experience' : 'projects';
+  const before = reference[field][pending.target.index];
+  if (!before || before.hidden || data.hiddenSections?.includes(field) || before.bullets.join('\n') !== pending.source) return data;
+  const matching = data[field].filter((entry) => entry.title === before.title &&
+    entry.bullets.join('\n') === before.bullets.join('\n'));
+  if (matching.length !== 1) return data;
+  const patch = <T extends { id: string; bullets: string[] }>(entries: T[]) =>
+    entries.map((entry) => entry.id === matching[0].id ? { ...entry, bullets: splitTextToBullets(pending.text) } : entry);
+  return field === 'experience' ? { ...data, experience: patch(data.experience) } : { ...data, projects: patch(data.projects) };
+}
+
+export function ResumeEditorSession({ resume, jobId }: { resume: Resume; jobId: string }) {
   const navigate = useNavigate();
-  const { jobId } = useParams();
-  const [searchParams] = useSearchParams();
-  const resumeId = searchParams.get('resumeId');
-  const isMobile = useMediaQuery('(max-width: 640px)');
+  const isMobile = useMediaQuery('(max-width: 1199px)');
   const { show: showToast } = useToast();
-
-  const { readyResumes } = useResumes();
-  const selectedResume = readyResumes.find((r) => r.id === resumeId);
-
-  // Read the source text persisted by OptimiseModal when the user clicked
-  // "Fix →" or "Edit in Editor Mode".
-  const [sourceText, setSourceText] = useState<string>('');
-  const [activeIssueId, setActiveIssueId] = useState<string | null>(null);
-
-  // Editor state — the structured resume being edited.
-  const [editorData, setEditorData] = useState<StructuredResume | null>(null);
-
-  // Job context handed over by the Optimise modal — powers the AI rewrite
-  // actions and the skills suggestions. Null when the editor is opened alone.
-  const [jobContext, setJobContext] = useState<EditorJobContext | null>(null);
-
-  // A rewrite staged from the Optimise modal, applied after parsing. The ref
-  // survives the automatic re-read path, which parses the text a second time.
-  const pendingRewriteRef = useRef<PendingAiRewrite | null>(null);
-
-  // Preview mode: 'original' shows the uploaded file exactly; 'optimised' shows
-  // the structured editor output as typeset text.
-  const [previewMode, setPreviewMode] = useState<PreviewMode>('original');
-
-  /**
-   * Apply a rewrite staged by the Optimise modal to a freshly parsed resume.
-   * Targets are index-based because parser ids are regenerated per parse.
-   */
-  const applyPendingRewrite = useCallback((parsed: StructuredResume) => {
-    const pending = pendingRewriteRef.current;
-    if (!pending) return;
-    if (pending.target.kind === 'summary') {
-      parsed.summary = pending.text.replace(/\s+/g, ' ').trim();
-      return;
+  const draftKey = resumeDraftKey(resume.user_id, jobId, resume.id);
+  const [initial] = useState(() => {
+    const saved = readResumeDraft(localStorage, draftKey);
+    const pending = readPendingAiRewrite(resume.id);
+    const staged = readHandoff(resume.id, 'source');
+    const storedText = resume.extracted_text ?? '';
+    const fromLegacyDraft = staged !== null && staged !== storedText;
+    const parsed = saved ?? parseRawTextToStructured(staged ?? storedText);
+    if (!saved && resume.parsed?.extractor === RESUME_EXTRACTOR_VERSION) {
+      parsed.pageStyle = resume.parsed.pageStyle;
     }
-    const list = pending.target.kind === 'experience' ? parsed.experience : parsed.projects;
-    const entry = list[pending.target.index];
-    if (entry) entry.bullets = splitTextToBullets(pending.text);
-  }, []);
-
-  /**
-   * Re-run extraction + structured parsing from the stored file — e.g. for
-   * resumes stored with flattened text before the geometry-aware fix. Updates
-   * only the extracted text + parsed data of that resume row.
-   */
-  const handleReRead = useCallback(async () => {
-    if (!selectedResume) return;
-    try {
-      const buffer = await fetchResumeFile(selectedResume.file_path);
-      const file = new File([buffer], selectedResume.file_name, {
-        type: selectedResume.mime_type ?? 'application/pdf',
-      });
-      const text = await extractResumeText(file);
-      const parsed = parseRawTextToStructured(text);
-      const hadPendingRewrite = pendingRewriteRef.current !== null;
-      applyPendingRewrite(parsed);
-      setSourceText(text);
-      setEditorData(parsed);
-      const updated = await updateResumeContent(selectedResume.user_id, selectedResume.id, text, parsed);
-      if (updated !== 1) {
-        // Row count check — local state is already refreshed from the fresh parse.
-      }
-      if (hadPendingRewrite) {
-        pendingRewriteRef.current = null;
-        clearPendingAiRewrite(selectedResume.id);
-      }
-      const sectionCount =
-        parsed.experience.length +
-        parsed.projects.length +
-        parsed.education.length +
-        (parsed.skills.length > 0 ? 1 : 0) +
-        (parsed.certifications.length > 0 ? 1 : 0) +
-        (parsed.summary.length > 0 ? 1 : 0);
-      showToast({
-        title: 'Resume re-read',
-        description: `${sectionCount} section(s) found`,
-        variant: 'success',
-      });
-    } catch {
-      showToast({
-        title: 'Re-read failed',
-        description: 'Unable to re-extract this resume.',
-        variant: 'danger',
-      });
-    }
-  }, [selectedResume, showToast, applyPendingRewrite]);
+    const refresh = !saved && !fromLegacyDraft && resume.parsed?.extractor !== RESUME_EXTRACTOR_VERSION;
+    return {
+      parsed, refresh, saved: Boolean(saved || fromLegacyDraft),
+      pending: pending?.jobId === jobId ? pending : null,
+    };
+  });
+  const [data, setData] = useState(() => initial.refresh
+    ? initial.parsed : applyRewrite(initial.parsed, initial.parsed, initial.pending));
+  const [baseline, setBaseline] = useState(initial.parsed);
+  const [reading, setReading] = useState(initial.refresh);
+  const [readError, setReadError] = useState('');
+  const [activeIssueId] = useState(() => readHandoff(resume.id, 'issue'));
+  const [jobContext] = useState(() => {
+    const context = readEditorJobContext(resume.id);
+    return context?.jobId && context.jobId !== jobId ? null : context;
+  });
+  const [previewMode, setPreviewMode] = useState<'original' | 'optimised'>('optimised');
+  const guard = useRef(createResumeReadGuard()).current;
+  const rewrite = useRef(initial.refresh ? initial.pending : null);
+  const draftExists = useRef(initial.saved);
+  const [saveState, setSaveState] = useState(initial.saved ? 'Saved on this device' : 'Original loaded');
+  const storedRevision = useRef<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const dirty = data !== baseline;
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
 
   useEffect(() => {
-    if (!selectedResume || editorData) return;
-    let stagedSource: string | null = null;
     try {
-      stagedSource = localStorage.getItem(`almanet_editor_source_${selectedResume.id}`);
-      if (stagedSource) {
-        setSourceText(stagedSource);
-        localStorage.removeItem(`almanet_editor_source_${selectedResume.id}`);
+      storedRevision.current = localStorage.getItem(draftKey);
+      localStorage.removeItem(`almanet_editor_source_${resume.id}`);
+      localStorage.removeItem(`almanet_editor_issue_${resume.id}`);
+    } catch {
+      // Storage can be unavailable in restricted browser sessions.
+    }
+    if (initial.pending && !initial.refresh) clearPendingAiRewrite(resume.id);
+  }, [resume.id, initial, draftKey]);
+
+  const readSource = useCallback(async () => {
+    const request = guard.start();
+    setReading(true);
+    setReadError('');
+    try {
+      const buffer = await fetchResumeFile(resume.file_path);
+      if (!guard.isCurrent(request)) return;
+      const file = new File([buffer], resume.file_name, { type: resume.mime_type ?? '' });
+      const extracted = await extractResumeDocument(file);
+      if (!guard.isCurrent(request)) return;
+      if (!extracted.text.trim()) {
+        setReadError('No selectable text was found in the uploaded file.');
+        showToast({
+          title: 'No selectable text found',
+          description: 'Try a text-based PDF or Word document.',
+          variant: 'danger',
+        });
+        return;
       }
-      const issueId = localStorage.getItem(`almanet_editor_issue_${selectedResume.id}`);
-      if (issueId) {
-        setActiveIssueId(issueId);
-        localStorage.removeItem(`almanet_editor_issue_${selectedResume.id}`);
+
+      const parsed = { ...parseRawTextToStructured(extracted.text), pageStyle: extracted.pageStyle,
+        extractor: RESUME_EXTRACTOR_VERSION };
+      const pending = rewrite.current;
+      const next = applyRewrite(parsed, initial.parsed, pending);
+      setBaseline(parsed);
+      setData(next);
+      if (pending) {
+        rewrite.current = null;
+        clearPendingAiRewrite(resume.id);
+        if (next === parsed) showToast({
+          title: 'Rewrite needs review',
+          description: 'The source entry changed after re-reading. Select the correct entry and request the rewrite again.',
+          variant: 'warning',
+        });
+      }
+
+      try {
+        const count = await updateResumeContent(resume.user_id, resume.id, extracted.text, parsed);
+        if (count !== 1) throw new Error('Extraction not saved');
+      } catch {
+        if (guard.isCurrent(request)) showToast({
+          title: 'Resume re-read for this session',
+          description: 'The saved extraction could not be updated.',
+          variant: 'warning',
+        });
       }
     } catch {
-      // localStorage unavailable — ignore.
+      if (guard.isCurrent(request)) {
+        setReadError('The uploaded file could not be read.');
+        showToast({ title: 'Unable to re-read this resume', variant: 'danger' });
+      }
+    } finally {
+      if (guard.isCurrent(request)) setReading(false);
     }
-    setJobContext(readEditorJobContext(selectedResume.id));
-    pendingRewriteRef.current = readPendingAiRewrite(selectedResume.id);
+  }, [resume.file_path, resume.file_name, resume.mime_type, resume.user_id, resume.id, guard, initial.parsed, showToast]);
 
-    // Prefer the text the Optimise modal just analysed; fall back to the row.
-    const parsed = parseRawTextToStructured(
-      stagedSource ?? selectedResume.extracted_text ?? '',
-    );
-    const parsedRow = selectedResume as unknown as { parsed?: { extractor?: number } };
-    const needsReRead = !parsedRow.parsed?.extractor;
+  const readSourceRef = useRef(readSource);
+  readSourceRef.current = readSource;
+  useEffect(() => {
+    if (initial.refresh) void readSourceRef.current();
+    return () => guard.invalidate();
+  }, [initial.refresh, guard]);
 
-    applyPendingRewrite(parsed);
-    if (!needsReRead) {
-      pendingRewriteRef.current = null;
-      clearPendingAiRewrite(selectedResume.id);
-    }
-    setEditorData(parsed);
-
-    // Auto re-extract when the stored text was produced by the old extractor
-    // (no extractor version marker in parsed). The pending rewrite survives in
-    // the ref and is applied again to the fresh parse.
-    if (needsReRead) {
-      void handleReRead();
-    }
-  }, [selectedResume, editorData, handleReRead, applyPendingRewrite]);
-
-  // ATS readiness for the current source text — structural score + issues.
-  const atsReadiness = useMemo(() => {
-    if (!sourceText) return null;
-    return computeATSReadiness(sourceText);
-  }, [sourceText]);
-
-  // Job-match analysis against the current job context. Recomputed when the
-  // editor data changes so the score reflects the user's edits.
-  const jobMatch = useMemo(() => {
-    if (!editorData || !jobContext?.description) return null;
-    const serialized = serializeStructuredResume(editorData);
-    if (!serialized.trim()) return null;
+  const change = (next: StructuredResume) => {
+    guard.invalidate();
+    setReading(false);
+    setData(next);
+    setSaveState('Unsaved changes');
+    setPreviewMode('optimised');
+  };
+  const back = () => {
+    if (!dirty || confirm('Leave and discard unsaved changes?')) navigate(`/jobs/${jobId}/optimise`);
+  };
+  const cancel = () => {
+    guard.invalidate();
+    setData(baseline);
+    setRevision(value => value + 1);
+    setSaveState(draftExists.current ? 'Saved on this device' : 'Original loaded');
+  };
+  const save = () => {
     try {
-      return analyzeResume(serialized, buildAnalysisJob({
-        title: jobContext.title ?? '',
-        company: jobContext.company ?? '',
-        description: jobContext.description,
-      }));
+      if (data.personalInfo.links.some((url, i) => url.trim() && data.personalInfo.linkDetails?.[i] && !validLink(url, data.personalInfo.linkDetails[i].type))) {
+        setSaveState('Check contact links');
+        showToast({ title: 'Check the link type and URL under Summary & Contact.', variant: 'warning' });
+        return;
+      }
+      if (localStorage.getItem(draftKey) !== storedRevision.current) {
+        setSaveState('Save failed');
+        showToast({ title: 'Another window saved this draft', description: 'Export your edits before reloading the newer version.', variant: 'warning' });
+        return;
+      }
+      writeResumeDraft(localStorage, draftKey, data);
+      storedRevision.current = localStorage.getItem(draftKey);
+      setBaseline(data);
+      draftExists.current = true;
+      setSaveState('Saved on this device');
     } catch {
-      return null;
+      setSaveState('Save failed');
+      showToast({ title: 'Unable to save this draft', description: 'Keep the editor open or export a copy.', variant: 'danger' });
+      return;
     }
-  }, [editorData, jobContext]);
-
-  // Resume processing status for the header.
-  const resumeStatus = useMemo(() => {
-    if (!selectedResume) return 'unknown';
-    if (selectedResume.status === 'ready' && selectedResume.extracted_text) return 'ready';
-    if (selectedResume.status === 'ready' && !selectedResume.extracted_text) return 'needs-attention';
-    return selectedResume.status;
-  }, [selectedResume]);
-
-  const handleEditorChange = useCallback((next: StructuredResume) => {
-    setEditorData(next);
-  }, []);
-
-  const handleEditorSave = useCallback(() => {
-    if (!editorData || !selectedResume || !jobId) return;
-    const serialized = serializeStructuredResume(editorData);
-    try {
-      localStorage.setItem(`almanet_editor_edited_${selectedResume.id}`, serialized);
-    } catch {
-      // localStorage unavailable — ignore.
+  };
+  const reRead = () => {
+    if (reading) return;
+    if (dirty || draftExists.current) {
+      showToast({ title: 'Your draft was kept', description: 'Re-reading would replace edits in this draft.', variant: 'warning' });
+      return;
     }
-    navigate(`/jobs/${jobId}/optimise`);
-  }, [editorData, selectedResume, jobId, navigate]);
-
-  const handleEditorExport = useCallback(() => {
-    if (!editorData) return;
-    const resumeData: ResumeData = {
-      name: editorData.personalInfo.name,
-      headline: '',
-      contact: editorData.personalInfo.links,
-      summary: editorData.summary,
-      experience: editorData.experience.map((e: ResumeExperience) => ({
-        id: e.id,
-        title: e.title,
-        company: e.company,
-        location: '',
-        employmentType: '',
-        startDate: '',
-        endDate: e.dates,
-        techStack: [],
-        bullets: e.bullets,
-      })),
-      projects: editorData.projects.map((p: ResumeProject) => ({
-        id: p.id,
-        title: p.title,
-        techStack: p.tech ? [p.tech] : [],
-        bullets: p.bullets,
-      })),
-      education: editorData.education.map((e: ResumeEducation) => ({
-        id: e.id,
-        school: e.institution,
-        degree: e.degree,
-        dates: e.dates,
-        details: e.details ? [e.details] : [],
-      })),
-      skills: editorData.skills,
-      certifications: editorData.certifications,
-    };
-    exportResumePdf(resumeData);
-  }, [editorData]);
-
-  const editorHasChanges = useMemo(() => {
-    if (!editorData || !selectedResume) return false;
-    const original = sourceText ? sourceText : selectedResume.extracted_text ?? '';
-    return serializeStructuredResume(editorData).trim() !== original.trim();
-  }, [editorData, selectedResume, sourceText]);
-
-  const handleBack = useCallback(() => {
-    if (!jobId) return;
-    navigate(`/jobs/${jobId}/optimise`);
-  }, [jobId, navigate]);
-
-  if (!selectedResume || !editorData || !jobId) {
-    return (
-      <div className={styles.page}>
-        <div className={styles.loading}>
-          <p>Loading editor…</p>
-        </div>
-      </div>
-    );
-  }
+    void readSource();
+  };
 
   return (
     <div className={styles.page}>
       <ResumeEditorLayout
-        data={editorData}
-        onChange={handleEditorChange}
-        issues={atsReadiness?.issues ?? []}
-        activeIssueId={activeIssueId}
-        missingKeywords={jobContext?.keywords ?? []}
-        jobDescription={jobContext?.description ?? ''}
-        onIssueClick={setActiveIssueId}
+        key={revision}
+        data={data}
+        onChange={change}
+        initialIssue={activeIssueId}
+        jobContext={jobContext}
+        jobId={jobId}
         isMobile={isMobile}
-        resumeName={selectedResume.file_name ?? 'Resume'}
-        filePath={selectedResume.file_path}
-        mimeType={selectedResume.mime_type}
-        hasChanges={editorHasChanges}
-        onBack={handleBack}
-        onClose={handleBack}
-        onSave={handleEditorSave}
-        onExportPdf={handleEditorExport}
-        atsScore={atsReadiness?.score ?? null}
-        jobMatchScore={jobMatch?.score ?? null}
-        jobMatchLabel={jobMatch?.label ?? null}
-        jobMissingCount={jobMatch?.missing.length ?? 0}
-        resumeStatus={resumeStatus}
-        parseConfidence={editorData.parseConfidence}
-        parseWarnings={editorData.warnings}
-        unclassified={editorData.unclassified}
-        onReRead={handleReRead}
+        onCancel={cancel}
+        saveState={dirty && saveState !== 'Save failed' && saveState !== 'Check contact links' ? 'Unsaved changes' : saveState}
+        resumeName={resume.file_name ?? 'Resume'}
+        filePath={resume.file_path}
+        mimeType={resume.mime_type}
+        hasChanges={dirty}
+        onBack={back}
+        onSave={save}
+        onExportPdf={() => exportResumePdf(data)}
+        parseWarnings={readError ? [...data.warnings, readError] : data.warnings}
+        onReRead={reRead}
+        reading={reading}
         previewMode={previewMode}
         setPreviewMode={setPreviewMode}
       />
     </div>
   );
+}
+
+export const ResumeEditor: React.FC = () => {
+  const { jobId } = useParams();
+  const [params] = useSearchParams();
+  const { resumes, loading, error } = useResumes();
+  const resume = resumes.find((entry) => entry.id === params.get('resumeId'));
+  if (!resume || !jobId) {
+    return <div className={styles.page}><div className={styles.loading}>
+      <p>{loading ? 'Loading editor…' : error || 'Resume not found.'}</p>
+    </div></div>;
+  }
+  return <ResumeEditorSession key={resumeDraftKey(resume.user_id, jobId, resume.id)} resume={resume} jobId={jobId} />;
 };
 
 export default ResumeEditor;

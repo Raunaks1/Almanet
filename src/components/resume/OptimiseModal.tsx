@@ -41,7 +41,9 @@ import {
 import type { AiRewriteTarget } from '../../lib/ai';
 import { useMediaQuery } from '../ui/useMediaQuery';
 import { ResumePreview } from './ResumePreview';
-import { parseRawTextToStructured } from '../../lib/resume/parseResume';
+import { unsafeRewrite } from '../../lib/resume/editorAnalysis';
+import { readResumeDraft, resumeDraftKey } from '../../lib/resume/editorDraft';
+import { parseRawTextToStructured, serializeStructuredResume } from '../../lib/resume/parseResume';
 import type { StructuredResume } from '../../types/resume';
 
 // Import useToast from the UI library
@@ -125,6 +127,7 @@ export const OptimiseModal: React.FC<OptimiseModalProps> = ({
   const [analysisTab, setAnalysisTab] = useState<'original' | 'highlights'>('original');
   const [isImproving, setIsImproving] = useState(false);
   const [aiSuggestion, setAISuggestion] = useState<string | null>(null);
+  const [aiSource, setAiSource] = useState('');
   const [aiTarget, setAiTarget] = useState<AiRewriteTarget | null>(null);
   const [missingFilter, setMissingFilter] = useState<'all' | 'must-have' | 'good-to-have'>('all');
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
@@ -150,8 +153,11 @@ export const OptimiseModal: React.FC<OptimiseModalProps> = ({
     selectedResume: any,
     effectiveText: string,
   ): StructuredResume => {
-    // Use the existing structured resume if available
     try {
+      if (jobId && selectedResume) {
+        const draft = readResumeDraft(localStorage, resumeDraftKey(selectedResume.user_id, jobId, selectedResume.id));
+        if (draft && serializeStructuredResume(draft) === effectiveText) return draft;
+      }
       if (effectiveText) {
         const parsed = parseRawTextToStructured(effectiveText);
         return parsed;
@@ -173,7 +179,7 @@ export const OptimiseModal: React.FC<OptimiseModalProps> = ({
       parseConfidence: 'high' as const,
       warnings: [],
     };
-  }, []);
+  }, [jobId]);
   
   // Highlight overlay - draws semi-transparent overlays for keywords
   const HighlightOverlay = useCallback(({ matched, weak, showHighlights }: { matched: any[]; weak: any[]; showHighlights: boolean }) => {
@@ -257,13 +263,17 @@ export const OptimiseModal: React.FC<OptimiseModalProps> = ({
   useEffect(() => {
     if (!open || !selectedId) return;
     try {
-      const stored = localStorage.getItem(`almanet_editor_edited_${selectedId}`);
-      if (stored) {
-        setEditedTexts((prev) => ({ ...prev, [selectedId]: stored }));
+      const resume = readyResumes.find((entry) => entry.id === selectedId);
+      const draft = resume && jobId
+        ? readResumeDraft(localStorage, resumeDraftKey(resume.user_id, jobId, resume.id))
+        : null;
+      const stored = draft ? serializeStructuredResume(draft) : localStorage.getItem(`almanet_editor_edited_${selectedId}`);
+      if (stored != null) {
+        setEditedTexts(prev => prev[selectedId] === stored ? prev : { ...prev, [selectedId]: stored });
         localStorage.removeItem(`almanet_editor_edited_${selectedId}`);
       }
     } catch {}
-  }, [open, selectedId]);
+  }, [open, selectedId, jobId, readyResumes]);
 
   // Validate selectedId is still in the list; fall back to first ready resume
   const validSelectedId = useMemo(() => {
@@ -386,7 +396,7 @@ export const OptimiseModal: React.FC<OptimiseModalProps> = ({
     (
       structured: StructuredResume,
     ): { target: AiRewriteTarget; text: string; label: string } | null => {
-      if (structured.summary.trim()) {
+      if (!structured.hiddenSections?.includes('summary') && structured.summary.trim()) {
         return {
           target: { kind: 'summary' },
           text: structured.summary.trim(),
@@ -394,7 +404,7 @@ export const OptimiseModal: React.FC<OptimiseModalProps> = ({
         };
       }
       const experienceIndex = structured.experience.findIndex((entry) =>
-        entry.bullets.some((bullet) => bullet.trim()),
+        !structured.hiddenSections?.includes('experience') && !entry.hidden && entry.bullets.some((bullet) => bullet.trim()),
       );
       if (experienceIndex >= 0) {
         return {
@@ -404,7 +414,7 @@ export const OptimiseModal: React.FC<OptimiseModalProps> = ({
         };
       }
       const projectIndex = structured.projects.findIndex((entry) =>
-        entry.bullets.some((bullet) => bullet.trim()),
+        !structured.hiddenSections?.includes('projects') && !entry.hidden && entry.bullets.some((bullet) => bullet.trim()),
       );
       if (projectIndex >= 0) {
         return {
@@ -433,11 +443,12 @@ export const OptimiseModal: React.FC<OptimiseModalProps> = ({
         company: job.company,
         description: job.description ?? '',
         keywords: aiKeywords,
+        jobId, required: job.required_skills?.join(', '), optional: job.nice_skills?.join(', '),
       });
-      if (pending) savePendingAiRewrite(selectedResume.id, pending);
+      if (pending) savePendingAiRewrite(selectedResume.id, { ...pending, source: aiSource, jobId });
       navigate(`/jobs/${jobId}/editor?resumeId=${selectedResume.id}`);
     },
-    [selectedResume, jobId, editedTexts, job, aiKeywords, navigate],
+    [selectedResume, jobId, editedTexts, job, aiKeywords, navigate, aiSource],
   );
 
   /**
@@ -477,6 +488,11 @@ export const OptimiseModal: React.FC<OptimiseModalProps> = ({
         return;
       }
 
+      if (unsafeRewrite(picked.text, result.text)) {
+        showToast({ title: 'Rewrite changed a number or introduced a skill. Review the source in the editor.', variant: 'warning' });
+        return;
+      }
+      setAiSource(picked.text);
       setAISuggestion(result.text);
       setAiTarget(picked.target);
       showToast({

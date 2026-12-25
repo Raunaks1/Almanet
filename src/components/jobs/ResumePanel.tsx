@@ -1,9 +1,11 @@
+import { useNavigate } from 'react-router-dom';
+import { createdResumeKey, createdResumePath, listCreatedResumes } from '../../lib/resume/createdResumes';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useMediaQuery } from '../ui/useMediaQuery';
 import { supabase } from '../../lib/supabase';
-import { extractResumeText } from '../../lib/extractResumeText';
+import { extractResumeDocument, RESUME_EXTRACTOR_VERSION } from '../../lib/extractResumeText';
 import { fetchResumeFile } from '../../lib/resume/fetchResumeFile';
 import { updateResumeContent } from '../../lib/resumes';
 import { parseRawTextToStructured } from '../../lib/resume/parseResume';
@@ -77,6 +79,36 @@ function statusLabel(status: string): string {
 
 function statusVariant(status: string): 'neutral' | 'success' | 'warning' | 'danger' {
   return status === 'ready' ? 'success' : 'warning';
+}
+
+function CreatedResumesList({ userId }: { userId: string }) {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [drafts, setDrafts] = useState(() => listCreatedResumes(userId));
+  if (!drafts.length) return null;
+  return <section className={styles.listSection} aria-label="Created resumes">
+    <h2 className={styles.sectionTitle}>Created resumes</h2>
+    <div className={styles.list}>
+      {drafts.map(({ id, data }) => <div key={id} className={styles.listRow}>
+        <div className={styles.rowIcon}><FileText size={20} /></div>
+        <div className={styles.rowBody}>
+          <strong>{data.documentTitle || data.personalInfo.name || 'Untitled resume'}</strong>
+          <small>Saved on this device</small>
+          <Button size="sm" variant="tinted" onClick={() => navigate(createdResumePath(id))}>Edit resume</Button>
+        </div>
+        <Button size="sm" variant="plain" aria-label={`Delete ${data.documentTitle || 'resume'}`} iconLeft={<Trash2 size={16} />}
+          onClick={() => {
+            if (!confirm('Delete this saved resume from this device?')) return;
+            try {
+              localStorage.removeItem(createdResumeKey(userId, id));
+              setDrafts(listCreatedResumes(userId));
+            } catch {
+              toast.show({ title: 'Unable to delete resume', variant: 'danger' });
+            }
+          }} />
+      </div>)}
+    </div>
+  </section>;
 }
 
 export const ResumePanel: React.FC<{
@@ -269,7 +301,7 @@ export const ResumePanel: React.FC<{
         setUploadStep('reading');
 
         // Extract text in the browser.
-        const extracted = await extractResumeText(file);
+        const { text: extracted, pageStyle } = await extractResumeDocument(file);
         const status = extracted.length >= MIN_TEXT_CHARS ? 'ready' : 'needs_attention';
 
         const { data, error: insertErr } = await supabase
@@ -282,7 +314,7 @@ export const ResumePanel: React.FC<{
               mime_type: file.type || null,
               size_bytes: file.size,
               status,
-              parsed: null,
+              parsed: extracted ? { ...parseRawTextToStructured(extracted), pageStyle, extractor: RESUME_EXTRACTOR_VERSION } : null,
               extracted_text: extracted || null,
               created_at: new Date().toISOString(),
             },
@@ -359,8 +391,9 @@ export const ResumePanel: React.FC<{
     try {
       const buffer = await fetchResumeFile(resume.file_path);
       const file = new File([buffer], resume.file_name, { type: resume.mime_type ?? 'application/pdf' });
-      const text = await extractResumeText(file);
-      const parsed = parseRawTextToStructured(text);
+      const { text, pageStyle } = await extractResumeDocument(file);
+      if (!text.trim()) throw new Error('No selectable text was found. Try a text-based PDF or Word document.');
+      const parsed = { ...parseRawTextToStructured(text), pageStyle, extractor: RESUME_EXTRACTOR_VERSION };
       const updated = await updateResumeContent(user!.id, resume.id, text, parsed);
       if (updated !== 1) {
         // Row count check — local state is refreshed from the fresh parse regardless.
@@ -824,6 +857,7 @@ export const ResumePanel: React.FC<{
 
                 <div className={styles.panelBody}>
                   {uploadZone}
+                  {user && !viewingResume && <CreatedResumesList key={user.id} userId={user.id} />}
                   <div className={styles.divider} aria-hidden="true" />
                   {viewingResume ? (
                     <section className={styles.listSection} aria-labelledby="resume-view-title">

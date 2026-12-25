@@ -47,8 +47,10 @@ describe('parseRawTextToStructured', () => {
     expect(parsed.projects).toHaveLength(1);
     expect(parsed.projects[0].tech).toBe('React, Node.js');
 
-    expect(parsed.skills.length).toBeGreaterThan(0);
-    expect(parsed.skills).toContain('Go');
+    expect(parsed.skillGroups).toEqual([
+      { label: 'Languages', values: ['English', 'Hindi'] },
+      { label: 'Technologies', values: ['Go', 'React', 'Node.js'] },
+    ]);
 
     expect(parsed.certifications).toHaveLength(1);
     expect(parsed.certifications[0]).toBe('AWS Certified Developer');
@@ -57,7 +59,7 @@ describe('parseRawTextToStructured', () => {
     expect(parsed.personalInfo.name).toBe('Rahul Sharma');
   });
 
-  it('falls back to inline heading detection for flattened text and lowers confidence', () => {
+  it('preserves flattened text for review rather than guessing section ownership', () => {
     const flattened = [
       'Priya Nair',
       'priya.nair@example.com | +91 90000 00000 | github.compriya | Pune, India',
@@ -71,8 +73,8 @@ describe('parseRawTextToStructured', () => {
 
     const parsed = parseRawTextToStructured(flattened);
 
-    // Inline fallback should still locate sections.
-    expect(parsed.experience.length + parsed.projects.length + parsed.education.length).toBeGreaterThanOrEqual(0);
+    expect(parsed.unclassified).toEqual([flattened]);
+    expect(parsed.experience).toHaveLength(0);
     expect(parsed.parseConfidence).toBe('low');
     expect(parsed.warnings.length).toBeGreaterThan(0);
   });
@@ -108,5 +110,29 @@ describe('parseRawTextToStructured', () => {
 
     expect(parsed.projects).toHaveLength(1);
     expect(parsed.projects[0].tech).toBe('Python, TensorFlow');
+  });
+});
+
+it('distinguishes adjacent work entries with separate date rows and retains an unknown section', () => {
+  const parsed = parseRawTextToStructured([
+    'Example Applicant',
+    'WORK EXPERIENCES',
+    'Engineer',
+    'EXAMPLE LAB',
+    'Jan 2020 - Oct 2022',
+    '• Built internal tools.',
+    'Technical Lead',
+    'EXAMPLE STUDIO',
+    'Nov 2022 - Present',
+    '• Led an infrastructure project.',
+    '',
+    'Community Involvement:',
+    'Hosted volunteer workshops.',
+  ].join('\n'));
+  expect(parsed.experience.map(({ title, company }) => [title, company])).toEqual([
+    ['Engineer', 'EXAMPLE LAB'], ['Technical Lead', 'EXAMPLE STUDIO'],
+  ]);
+  expect(parsed.customSections?.[0]).toMatchObject({
+    title: 'Community Involvement', items: ['Hosted volunteer workshops.'],
   });
 });

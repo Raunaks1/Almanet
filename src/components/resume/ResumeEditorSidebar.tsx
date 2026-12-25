@@ -1,31 +1,18 @@
-/**
- * ResumeEditorSidebar — left pane of Editor Mode (StructuredResume).
- *
- * Shows the ATS Issues box at the top, then accordion-based forms for each
- * resume section. All edits flow up through `onChange` so the preview updates
- * live. Rule-based editing is always available; "Improve with AI" appears only
- * when the editor received job context from the Optimise analysis.
- */
-
+import { DateOptions, Description, Lines, LinkFields, RowActions, Technologies } from './EditorFields';
+import { move, toggle as toggleValue } from '../../lib/resume/editorModel';
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Award,
   Briefcase,
   ChevronDown,
-  Edit,
-  Eye,
-  EyeOff,
   FolderGit2,
   GraduationCap,
   Info,
   Plus,
-  RefreshCw,
-  Target,
   Trash2,
   User,
   Wrench,
-  X,
 } from 'lucide-react';
 import type { ATSIssue } from '../../lib/resume/atsLogic';
 import { AIChatPanel } from './AIChatPanel';
@@ -35,10 +22,9 @@ import type {
   ResumeProject,
   StructuredResume,
 } from '../../types/resume';
-import { Button, Select } from '../ui';
+import { Select } from '../ui';
 import { cx } from '../ui/internal';
 import styles from './ResumeEditorSidebar.module.css';
-
 export type EditorSectionId =
   | 'summary'
   | 'experience'
@@ -46,16 +32,14 @@ export type EditorSectionId =
   | 'education'
   | 'skills'
   | 'certifications';
-
 interface ResumeEditorSidebarProps {
   data: StructuredResume;
   onChange: (next: StructuredResume) => void;
   issues: ATSIssue[];
-  activeIssueId: string | null;
   missingKeywords: string[];
-  /** Job description from the Optimise analysis — gives AI rewrite context. */
+  /** Job context can come from the board or a manual analysis. */
   jobDescription?: string;
-  onIssueClick: (issueId: string) => void;
+  focus?: { section: EditorSectionId; field?: string };
   className?: string;
   /** Parse confidence from the structured parser. */
   parseConfidence?: 'high' | 'medium' | 'low';
@@ -66,7 +50,6 @@ interface ResumeEditorSidebarProps {
   /** Re-run extraction and parsing from the stored file. */
   onReRead?: () => void;
 }
-
 const SECTIONS: Array<{
   id: EditorSectionId;
   label: string;
@@ -80,7 +63,6 @@ const SECTIONS: Array<{
   { id: 'skills', label: 'Skills', icon: Wrench, hint: 'Technologies & tools' },
   { id: 'certifications', label: 'Certifications', icon: Award, hint: 'Licenses & courses' },
 ];
-
 /** Map an ATS issue to the section that can fix it. */
 function sectionForIssue(issue: ATSIssue): EditorSectionId {
   const id = issue.id.toLowerCase();
@@ -91,12 +73,10 @@ function sectionForIssue(issue: ATSIssue): EditorSectionId {
   if (/certification/.test(id)) return 'certifications';
   return 'experience';
 }
-
 /** ATS issues mapped to a given editor section. */
 function issuesForSection(sectionId: EditorSectionId, issues: ATSIssue[]): ATSIssue[] {
   return issues.filter((issue) => sectionForIssue(issue) === sectionId);
 }
-
 /**
  * Inline ATS alert banner shown at the top of a section that has detectable
  * issues. Keeps the warning next to the fields the user needs to fix.
@@ -117,57 +97,49 @@ function ATSBanner({ issues }: { issues: ATSIssue[] }) {
     </div>
   );
 }
-
 let idSeq = 0;
 function newId(prefix: string): string {
   idSeq += 1;
   return `${prefix}-${Date.now().toString(36)}-${idSeq}`;
 }
-
 export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
   data,
   onChange,
   issues,
-  activeIssueId,
   missingKeywords,
   jobDescription,
-  onIssueClick,
+  focus,
   className,
   parseConfidence,
   parseWarnings,
   unclassified,
   onReRead,
 }) => {
-  const [open, setOpen] = useState<EditorSectionId | null>('experience');
-  /** Item ids the user has hidden via the visibility (eye) toggle — editor-only visual. */
-  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState<EditorSectionId | null>('summary');
   /** Whether the "Text we couldn't place" collapsible is open. */
   const [unclassifiedOpen, setUnclassifiedOpen] = useState(false);
   /** Map of unclassified index → chosen move-to section id. */
   const [unclassifiedTargets, setUnclassifiedTargets] = useState<Record<number, string>>({});
-  const aiContextReady = missingKeywords.length > 0 || Boolean(jobDescription?.trim());
-
+  const groups = data.skillGroups ?? [];
+  const extras = data.customSections ?? [];
   /** Remove a line from the unclassified list (manual fix). */
   const removeUnclassified = (index: number) => {
     onChange({ ...data, unclassified: (unclassified ?? []).filter((_, i) => i !== index) });
   };
-
-  const toggleHidden = (id: string) =>
-    setHiddenIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-
-  const isHidden = (id: string) => hiddenIds.has(id);
-
-  // Open the section relevant to the issue the user clicked.
   useEffect(() => {
-    if (!activeIssueId) return;
-    const issue = issues.find((i) => i.id === activeIssueId);
-    if (issue) setOpen(sectionForIssue(issue));
-  }, [activeIssueId, issues]);
+    if (!focus) return;
+    setOpen(focus.section);
+    const frame = requestAnimationFrame(() => {
+      const head = document.getElementById('editor-section-' + focus.section);
+      const panel = head?.nextElementSibling;
+      const inputs = Array.from(panel?.querySelectorAll<HTMLElement>('input,textarea') ?? []);
+      const target = inputs.find(input => focus.field && (input.getAttribute('aria-label') === focus.field ||
+        input.closest('label')?.textContent?.includes(focus.field))) ?? inputs[0] ?? panel?.querySelector('button') ?? head;
+      target?.focus();
+      target?.scrollIntoView({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focus]);
 
   /** Move an unclassified line into a recognised section (user-driven fix). */
   const moveUnclassified = (index: number, target: string) => {
@@ -226,76 +198,22 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
         break;
     }
   };
-
   const toggle = (id: EditorSectionId) => setOpen((cur) => (cur === id ? null : id));
-
-  /** True when the parser could not fully read the resume — show the honest warning box. */
-  const showParseWarning =
-    parseConfidence === 'low' || (parseWarnings !== undefined && parseWarnings.length > 0);
-
   const patchExperience = (id: string, patch: Partial<ResumeExperience>) =>
     onChange({
       ...data,
       experience: data.experience.map((e) => (e.id === id ? { ...e, ...patch } : e)),
     });
-
   const patchProject = (id: string, patch: Partial<ResumeProject>) =>
     onChange({
       ...data,
       projects: data.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)),
     });
-
   const patchEducation = (id: string, patch: Partial<ResumeEducation>) =>
     onChange({
       ...data,
       education: data.education.map((e) => (e.id === id ? { ...e, ...patch } : e)),
     });
-
-  /** Add a blank entry to the currently-open section. */
-  const addToSection = () => {
-    if (!open) return;
-    switch (open) {
-      case 'experience':
-        onChange({
-          ...data,
-          experience: [
-            ...data.experience,
-            { id: newId('exp'), title: '', company: '', dates: '', bullets: [] },
-          ],
-        });
-        break;
-      case 'projects':
-        onChange({
-          ...data,
-          projects: [
-            ...data.projects,
-            { id: newId('proj'), title: '', tech: '', dates: '', bullets: [] },
-          ],
-        });
-        break;
-      case 'education':
-        onChange({
-          ...data,
-          education: [
-            ...data.education,
-            { id: newId('edu'), institution: '', degree: '', dates: '', details: '' },
-          ],
-        });
-        break;
-      case 'skills':
-        onChange({ ...data, skills: [...data.skills, ''] });
-        break;
-      case 'certifications':
-        onChange({ ...data, certifications: [...data.certifications, ''] });
-        break;
-      case 'summary':
-        break;
-      default:
-        break;
-    }
-    setOpen(open);
-  };
-
   const renderBody = (id: EditorSectionId) => {
     switch (id) {
       case 'summary': {
@@ -316,6 +234,10 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                   }
                   placeholder="e.g. Priya Sharma"
                 />
+              </Field>
+              <Field label="Headline">
+                <input className={styles.input} value={data.personalInfo.headline}
+                  onChange={(e) => onChange({ ...data, personalInfo: { ...data.personalInfo, headline: e.target.value } })} />
               </Field>
               <Field label="Email">
                 <input
@@ -343,38 +265,19 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                   placeholder="+91 98765 43210"
                 />
               </Field>
-              <Field label="Links" hint="One per line — LinkedIn, portfolio, GitHub">
-                <BulletInput
-                  values={data.personalInfo.links}
-                  onChange={(links) =>
-                    onChange({
-                      ...data,
-                      personalInfo: { ...data.personalInfo, links },
-                    })
-                  }
-                  placeholder="linkedin.com/in/priya-sharma"
-                />
-              </Field>
-              <Field label="Professional summary">
-                <textarea
-                  className={styles.textarea}
-                  value={data.summary}
-                  onChange={(e) => onChange({ ...data, summary: e.target.value })}
-                  placeholder="Two or three sentences on what you do and what you're looking for."
-                  rows={5}
-                  spellCheck={false}
-                />
-              </Field>
-              {aiContextReady && (
+              <LinkFields info={data.personalInfo} change={personalInfo => onChange({ ...data, personalInfo })} />
+                <Field label="Additional contact details">
+                  <BulletInput values={data.personalInfo.extra ?? []}
+                    onChange={(extra) => onChange({ ...data, personalInfo: { ...data.personalInfo, extra } })} />
+                </Field>
+              <Description value={data.summary} change={summary => onChange({ ...data, summary })} />
                 <AIChatPanel blocks={[data.summary]}
                     keywords={missingKeywords} description={jobDescription ?? ''}
                     onApply={(_index, value) => onChange({ ...data, summary: value })} />
-              )}
             </div>
             </>
           );
         }
-
       case 'experience': {
         const sectionIssues = issuesForSection('experience', issues);
         return (
@@ -385,50 +288,13 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                 <p className={styles.emptyNote}>No experience entries yet.</p>
               )}
               {data.experience.map((e, idx) => (
-                <div
-                  key={e.id}
-                  className={cx(styles.card, isHidden(e.id) && styles.cardHidden)}
-                >
+                <div key={e.id} className={styles.card}>
                   <div className={styles.cardHead}>
-                    <span className={styles.cardTitle}>Experience #{idx + 1}</span>
-                    <div className={styles.cardActions}>
-                      <button
-                        type="button"
-                        className={styles.iconBtn}
-                        onClick={() => toggleHidden(e.id)}
-                        aria-label={isHidden(e.id) ? 'Show experience' : 'Hide experience'}
-                        title={isHidden(e.id) ? 'Show' : 'Hide'}
-                      >
-                        {isHidden(e.id) ? (
-                          <EyeOff size={13} strokeWidth={1.75} aria-hidden="true" />
-                        ) : (
-                          <Eye size={13} strokeWidth={1.75} aria-hidden="true" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.iconBtn}
-                        onClick={() => setOpen('experience')}
-                        aria-label={`Edit experience ${idx + 1}`}
-                        title="Edit"
-                      >
-                        <Edit size={13} strokeWidth={1.75} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.iconBtn}
-                        onClick={() =>
-                          onChange({
-                            ...data,
-                            experience: data.experience.filter((x) => x.id !== e.id),
-                          })
-                        }
-                        aria-label={`Remove experience ${idx + 1}`}
-                        title="Delete"
-                      >
-                        <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                      </button>
-                    </div>
+                    <strong>Entry {idx + 1}</strong>
+                    <RowActions name={'experience ' + (idx + 1)} index={idx} count={data.experience.length} hidden={!!e.hidden}
+                      reorder={to => onChange({ ...data, experience: move(data.experience, idx, to) })}
+                      hide={() => patchExperience(e.id, { hidden: !e.hidden })}
+                      remove={() => onChange({ ...data, experience: data.experience.filter(item => item.id !== e.id) })} />
                   </div>
                   <div className={styles.gridRow}>
                     <Field label="Job title">
@@ -456,18 +322,21 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                       placeholder="Jan 2024 — Present"
                     />
                   </Field>
-                  <Field label="Bullets" hint="One per line — start with an action verb">
-                    <BulletInput
-                      values={e.bullets}
-                      onChange={(bullets) => patchExperience(e.id, { bullets })}
-                      placeholder="Built a React dashboard…"
-                    />
+                  <DateOptions entry={e} patch={options => patchExperience(e.id, options)} />
+                  <Field label="Location">
+                    <input className={styles.input} value={e.location ?? ''}
+                      onChange={(ev) => patchExperience(e.id, { location: ev.target.value })} />
                   </Field>
-                  {aiContextReady && (
+                  <Technologies value={e.tech ?? ''} change={tech => patchExperience(e.id, { tech })} />
+                  {Boolean(e.notes?.length) && (
+                    <Field label="Additional details">
+                      <BulletInput values={e.notes ?? []} onChange={(notes) => patchExperience(e.id, { notes })} />
+                    </Field>
+                  )}
+                  <Description bullets value={e.bullets.join('\n')} change={text => patchExperience(e.id, { bullets: text.split('\n') })} />
                     <AIChatPanel blocks={e.bullets} bullets
                     keywords={missingKeywords} description={jobDescription ?? ''}
                     onApply={(index, value) => patchExperience(e.id, { bullets: e.bullets.map((line, i) => i === index ? value : line) })} />
-                  )}
                 </div>
               ))}
               <button
@@ -490,7 +359,6 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
             </>
           );
         }
-
       case 'projects': {
         const sectionIssues = issuesForSection('projects', issues);
         return (
@@ -501,50 +369,13 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                 <p className={styles.emptyNote}>No projects yet.</p>
               )}
               {data.projects.map((p, idx) => (
-                <div
-                  key={p.id}
-                  className={cx(styles.card, isHidden(p.id) && styles.cardHidden)}
-                >
+                <div key={p.id} className={styles.card}>
                   <div className={styles.cardHead}>
-                    <span className={styles.cardTitle}>Project #{idx + 1}</span>
-                    <div className={styles.cardActions}>
-                      <button
-                        type="button"
-                        className={styles.iconBtn}
-                        onClick={() => toggleHidden(p.id)}
-                        aria-label={isHidden(p.id) ? 'Show project' : 'Hide project'}
-                        title={isHidden(p.id) ? 'Show' : 'Hide'}
-                      >
-                        {isHidden(p.id) ? (
-                          <EyeOff size={13} strokeWidth={1.75} aria-hidden="true" />
-                        ) : (
-                          <Eye size={13} strokeWidth={1.75} aria-hidden="true" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.iconBtn}
-                        onClick={() => setOpen('projects')}
-                        aria-label={`Edit project ${idx + 1}`}
-                        title="Edit"
-                      >
-                        <Edit size={13} strokeWidth={1.75} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.iconBtn}
-                        onClick={() =>
-                          onChange({
-                            ...data,
-                            projects: data.projects.filter((x) => x.id !== p.id),
-                          })
-                        }
-                        aria-label={`Remove project ${idx + 1}`}
-                        title="Delete"
-                      >
-                        <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                      </button>
-                    </div>
+                    <strong>Entry {idx + 1}</strong>
+                    <RowActions name={'projects ' + (idx + 1)} index={idx} count={data.projects.length} hidden={!!p.hidden}
+                      reorder={to => onChange({ ...data, projects: move(data.projects, idx, to) })}
+                      hide={() => patchProject(p.id, { hidden: !p.hidden })}
+                      remove={() => onChange({ ...data, projects: data.projects.filter(item => item.id !== p.id) })} />
                   </div>
                   <Field label="Project title">
                     <input
@@ -554,14 +385,7 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                       placeholder="E-Commerce Platform"
                     />
                   </Field>
-                  <Field label="Tech stack">
-                    <input
-                      className={styles.input}
-                      value={p.tech}
-                      onChange={(ev) => patchProject(p.id, { tech: ev.target.value })}
-                      placeholder="React, Node.js, PostgreSQL"
-                    />
-                  </Field>
+                  <Technologies value={p.tech} change={tech => patchProject(p.id, { tech })} />
                   <Field label="Dates">
                     <input
                       className={styles.input}
@@ -570,18 +394,19 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                       placeholder="Jan 2024 — Present"
                     />
                   </Field>
-                  <Field label="Bullets" hint="One per line">
-                    <BulletInput
-                      values={p.bullets}
-                      onChange={(bullets) => patchProject(p.id, { bullets })}
-                      placeholder="Implemented JWT auth…"
-                    />
-                  </Field>
-                  {aiContextReady && (
+                  <DateOptions entry={p} patch={options => patchProject(p.id, options)} />
+                    <Field label="Project links">
+                      <BulletInput values={p.links ?? []} onChange={(links) => patchProject(p.id, { links })} />
+                    </Field>
+                  {Boolean(p.notes?.length) && (
+                    <Field label="Additional details">
+                      <BulletInput values={p.notes ?? []} onChange={(notes) => patchProject(p.id, { notes })} />
+                    </Field>
+                  )}
+                  <Description bullets value={p.bullets.join('\n')} change={text => patchProject(p.id, { bullets: text.split('\n') })} />
                     <AIChatPanel blocks={p.bullets} bullets
                     keywords={missingKeywords} description={jobDescription ?? ''}
                     onApply={(index, value) => patchProject(p.id, { bullets: p.bullets.map((line, i) => i === index ? value : line) })} />
-                  )}
                 </div>
               ))}
               <button
@@ -600,11 +425,18 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                 <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
                 Add project
               </button>
+              <details>
+                <summary>Fictional example project</summary>
+                <p>Sample reading list · React · Built a filter for a fictional library catalogue.</p>
+                <button className={styles.addBtn} onClick={() => onChange({ ...data, projects: [...data.projects, {
+                  id: newId('proj'), title: 'Sample reading list (fictional)', tech: 'React', dates: '',
+                  bullets: ['Built a filter for a fictional library catalogue.'],
+                }] })}>Append fictional project</button>
+              </details>
             </div>
             </>
           );
         }
-
       case 'education': {
         const sectionIssues = issuesForSection('education', issues);
         return (
@@ -615,50 +447,13 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                 <p className={styles.emptyNote}>No education entries yet.</p>
               )}
               {data.education.map((e, idx) => (
-                <div
-                  key={e.id}
-                  className={cx(styles.card, isHidden(e.id) && styles.cardHidden)}
-                >
+                <div key={e.id} className={styles.card}>
                   <div className={styles.cardHead}>
-                    <span className={styles.cardTitle}>Education #{idx + 1}</span>
-                    <div className={styles.cardActions}>
-                      <button
-                        type="button"
-                        className={styles.iconBtn}
-                        onClick={() => toggleHidden(e.id)}
-                        aria-label={isHidden(e.id) ? 'Show education' : 'Hide education'}
-                        title={isHidden(e.id) ? 'Show' : 'Hide'}
-                      >
-                        {isHidden(e.id) ? (
-                          <EyeOff size={13} strokeWidth={1.75} aria-hidden="true" />
-                        ) : (
-                          <Eye size={13} strokeWidth={1.75} aria-hidden="true" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.iconBtn}
-                        onClick={() => setOpen('education')}
-                        aria-label={`Edit education ${idx + 1}`}
-                        title="Edit"
-                      >
-                        <Edit size={13} strokeWidth={1.75} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.iconBtn}
-                        onClick={() =>
-                          onChange({
-                            ...data,
-                            education: data.education.filter((x) => x.id !== e.id),
-                          })
-                        }
-                        aria-label={`Remove education ${idx + 1}`}
-                        title="Delete"
-                      >
-                        <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                      </button>
-                    </div>
+                    <strong>Entry {idx + 1}</strong>
+                    <RowActions name={'education ' + (idx + 1)} index={idx} count={data.education.length} hidden={!!e.hidden}
+                      reorder={to => onChange({ ...data, education: move(data.education, idx, to) })}
+                      hide={() => patchEducation(e.id, { hidden: !e.hidden })}
+                      remove={() => onChange({ ...data, education: data.education.filter(item => item.id !== e.id) })} />
                   </div>
                   <Field label="Institution">
                     <input
@@ -683,6 +478,11 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                       onChange={(ev) => patchEducation(e.id, { dates: ev.target.value })}
                       placeholder="2020 — 2024"
                     />
+                  </Field>
+                  <DateOptions entry={e} patch={options => patchEducation(e.id, options)} />
+                  <Field label="Location">
+                    <input className={styles.input} value={e.location ?? ''}
+                      onChange={(ev) => patchEducation(e.id, { location: ev.target.value })} />
                   </Field>
                   <Field label="Details" hint="GPA, honours, coursework">
                     <textarea
@@ -716,149 +516,51 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
             </>
           );
         }
-
       case 'skills': {
         const sectionIssues = issuesForSection('skills', issues);
         return (
           <>
             <ATSBanner issues={sectionIssues} />
             <div className={styles.form}>
-              <Field label="Skills" hint="Technologies, tools and languages">
-                <ChipInput
-                  values={data.skills}
-                  onChange={(skills) => onChange({ ...data, skills })}
-                  suggestions={missingKeywords}
-                  placeholder="Add a skill"
-                />
-              </Field>
+              <SkillList label="Skills" values={data.skills} change={skills => onChange({ ...data, skills })} />
+              {groups.map((group, i) => {
+                const patch = (props: Partial<typeof group>) => onChange({ ...data, skillGroups: groups.with(i, { ...group, ...props }) });
+                return <div key={i} className={styles.card}>
+                  <RowActions name={'group ' + (i + 1)} index={i} count={groups.length} hidden={!!group.hidden}
+                    reorder={to => onChange({ ...data, skillGroups: move(groups, i, to) })}
+                    hide={() => patch({ hidden: !group.hidden })}
+                    remove={() => onChange({ ...data, skillGroups: groups.filter((_, n) => n !== i) })} />
+                  <label>Group name<input value={group.label} onChange={e => patch({ label: e.target.value })} /></label>
+                  <SkillList label="Group skills" values={group.values} change={values => patch({ values })} />
+                </div>;
+              })}
+              <button className={styles.addBtn} onClick={() => onChange({ ...data, skillGroups: [...groups, { label: '', values: [] }] })}>Add skill group</button>
             </div>
             </>
           );
         }
-
       case 'certifications': {
         const sectionIssues = issuesForSection('certifications', issues);
         return (
           <>
             <ATSBanner issues={sectionIssues} />
             <div className={styles.form}>
-              <Field label="Certifications" hint="One per line">
-                <BulletInput
-                  values={data.certifications}
-                  onChange={(certifications) =>
-                    onChange({ ...data, certifications })
-                  }
-                  placeholder="AWS Certified Cloud Practitioner"
-                />
-              </Field>
+              <Lines name="certification" items={data.certifications} hidden={data.hiddenCertifications}
+                change={(certifications, hiddenCertifications) => onChange({ ...data, certifications, hiddenCertifications })} />
             </div>
             </>
           );
         }
-
       default:
         return null;
     }
   };
-
   return (
     <div className={cx(styles.root, className)}>
-      {/* ── Edit Content header ── */}
-      <header className={styles.editHeader}>
-        <div className={styles.editHeaderTitleWrap}>
-          <span className={styles.editHeaderTitle}>Edit Content</span>
-          {open && (
-            <span className={styles.editHeaderSection}>
-              • {SECTIONS.find((s) => s.id === open)?.label}
-            </span>
-          )}
-        </div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          iconLeft={<Plus size={13} strokeWidth={1.75} aria-hidden="true" />}
-          onClick={addToSection}
-          disabled={!open || open === 'summary'}
-        >
-          Add Section
-        </Button>
-      </header>
-
-      {/* ── Job context banner ── */}
-      {jobDescription?.trim() && (
-        <section className={styles.jobContextBox} aria-label="Job context">
-          <div className={styles.jobContextHead}>
-            <Target size={14} strokeWidth={1.75} className={styles.jobContextIcon} aria-hidden="true" />
-            <span className={styles.jobContextLabel}>Tailoring to</span>
-          </div>
-          <p className={styles.jobContextText}>{jobDescription.slice(0, 160)}{jobDescription.length > 160 ? '…' : ''}</p>
-          <p className={styles.jobContextNote}>
-            {missingKeywords.length} keyword{missingKeywords.length !== 1 ? 's' : ''} flagged as missing from your resume.
-          </p>
-        </section>
-      )}
-
-      {/* ── ATS Issues box ── */}
-      <section className={styles.issuesBox} aria-label="ATS issues">
-        <h3 className={styles.issuesBoxTitle}>ATS Issues</h3>
-        {showParseWarning ? (
-          <div className={styles.parseWarning}>
-            <AlertTriangle size={14} strokeWidth={1.75} className={styles.warningIcon} aria-hidden="true" />
-            <div className={styles.warningBody}>
-              <span className={styles.warningTitle}>We couldn't fully read the layout of your resume.</span>
-              {parseWarnings?.map((w, i) => (
-                <p key={i} className={styles.warningText}>{w}</p>
-              ))}
-            </div>
-            {onReRead ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={onReRead}
-                className={styles.reReadBtn}
-              >
-                <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-                Re-read my resume
-              </Button>
-            ) : null}
-          </div>
-        ) : issues.length === 0 ? (
-          <p className={styles.issuesBoxEmpty}>No issues detected — nice work.</p>
-        ) : (
-          <ul className={styles.issueList}>
-            {issues.map((issue) => {
-              const Icon = issue.severity === 'error' ? AlertTriangle : Info;
-              const color =
-                issue.severity === 'error'
-                  ? 'var(--danger)'
-                  : issue.severity === 'warning'
-                    ? 'var(--warning)'
-                    : 'var(--accent)';
-              return (
-                <li key={issue.id} className={styles.issueItem}>
-                  <button
-                    type="button"
-                    className={styles.issueBtn}
-                    onClick={() => {
-                      const section = sectionForIssue(issue);
-                      setOpen(section);
-                      onIssueClick(issue.id);
-                      document.getElementById(`editor-section-${section}`)?.focus();
-                    }}
-                  >
-                    <Icon size={14} strokeWidth={1.75} className={styles.issueIcon} style={{ color }} aria-hidden="true" />
-                    <span className={styles.issueTitle}>{issue.title}<small className={styles.reason}>{issue.category} · {issue.reason}</small></span>
-                    <span className={styles.issueFix}>Fix →</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
+      {(parseConfidence === 'low' || !!parseWarnings?.length) && <div className={styles.card}>
+        {parseWarnings?.map(message => <p key={message}>{message}</p>)}
+        <button className={styles.addBtn} onClick={onReRead}>Re-read my resume</button>
+      </div>}
       {/* ── Unclassified text ── */}
       {unclassified && unclassified.length > 0 && (
         <section className={styles.unclassifiedSection} aria-label="Unclassified text">
@@ -885,7 +587,7 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                     <Select
                       value={unclassifiedTargets[i] ?? ''}
                       onChange={(e) => {
-                        setUnclassifiedTargets((prev) => ({ ...prev, [i]: e.target.value }));
+                        setUnclassifiedTargets({});
                         moveUnclassified(i, e.target.value);
                       }}
                       aria-label={`Move ${line} to…`}
@@ -904,7 +606,7 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                     <button
                       type="button"
                       className={styles.iconBtn}
-                      onClick={() => removeUnclassified(i)}
+                      onClick={() => { if (confirm('Delete this line?')) removeUnclassified(i); }}
                       aria-label={`Delete "${line}"`}
                     >
                       <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
@@ -916,7 +618,6 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
           ) : null}
         </section>
       )}
-
       {/* ── Section accordion ── */}
       <div className={styles.accordion}>
         {SECTIONS.map((sec) => {
@@ -933,7 +634,7 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
               >
                 <Icon size={15} strokeWidth={1.75} className={styles.accIcon} aria-hidden="true" />
                 <span className={styles.accLabelWrap}>
-                  <span className={styles.accLabel}>{sec.label}</span>
+                  <span className={styles.accLabel}>{sec.label}{data.hiddenSections?.includes(sec.id) ? ' · Hidden' : ''}</span>
                   <span className={styles.accHint}>{sec.hint}</span>
                 </span>
                 <ChevronDown
@@ -943,17 +644,34 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                   aria-hidden="true"
                 />
               </button>
-              {isOpen && <div className={styles.accBody}>{renderBody(sec.id)}</div>}
+              <div hidden={!isOpen} className={styles.accBody}>
+                {data.hiddenSections?.includes(sec.id) && <button className={styles.addBtn}
+                  onClick={() => onChange({ ...data, hiddenSections: toggleValue(data.hiddenSections, sec.id) })}>Show section in resume</button>}
+                {renderBody(sec.id)}
+              </div>
             </div>
           );
         })}
+        {extras.map((section, index) => {
+          const patch = (values: Partial<typeof section>) => onChange({ ...data, customSections: extras.with(index, { ...section, ...values }) });
+          return <details key={section.id ?? index} className={styles.card}>
+            <summary>{section.title || 'Custom section'}{section.hidden && ' · Hidden'}</summary>
+            <label>Section name<input value={section.title} onChange={e => patch({ title: e.target.value })} /></label>
+            <Lines name="item" items={section.items} hidden={section.hiddenItems} change={(items, hiddenItems) => patch({ items, hiddenItems })} />
+            <button className={styles.addBtn} onClick={() => {
+              if (confirm('Delete this section and all its entries?')) onChange({ ...data,
+                customSections: extras.filter((_, n) => n !== index),
+                sectionOrder: data.sectionOrder?.filter(item => item.kind !== 'extra' || item.id !== section.id) });
+            }}>Delete section</button>
+          </details>;
+        })}
+        <button className={styles.addBtn} onClick={() => onChange({ ...data,
+          customSections: [...extras, { id: newId('custom'), title: '', items: [] }] })}>Add custom section</button>
       </div>
     </div>
   );
 };
-
 /* ── Small building blocks ────────────────────────────────────────────── */
-
 function Field({
   label,
   hint,
@@ -973,78 +691,12 @@ function Field({
     </label>
   );
 }
-
-function ChipInput({
-  values,
-  onChange,
-  suggestions = [],
-  placeholder,
-}: {
-  values: string[];
-  onChange: (next: string[]) => void;
-  suggestions?: string[];
-  placeholder?: string;
-}) {
-  const [draft, setDraft] = useState('');
-
-  const add = (raw: string) => {
-    const value = raw.trim();
-    if (!value || values.includes(value)) {
-      setDraft('');
-      return;
-    }
-    onChange([...values, value]);
-    setDraft('');
-  };
-
-  const unusedSuggestions = suggestions.filter((s) => !values.includes(s));
-
-  return (
-    <div className={styles.chipInputWrap}>
-      <div className={styles.chipRow}>
-        {values.map((v) => (
-          <span key={v} className={styles.chip}>
-            {v}
-            <button
-              type="button"
-              onClick={() => onChange(values.filter((x) => x !== v))}
-              aria-label={`Remove ${v}`}
-            >
-              <X size={11} strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          </span>
-        ))}
-        <input
-          className={styles.chipInput}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              add(draft);
-            }
-          }}
-          placeholder={placeholder}
-        />
-      </div>
-      {unusedSuggestions.length > 0 && (
-        <div className={styles.suggestionRow}>
-          <span className={styles.suggestionLabel}>Suggested</span>
-          {unusedSuggestions.map((s) => (
-            <button
-              key={s}
-              type="button"
-              className={styles.suggestionChip}
-              onClick={() => add(s)}
-            >
-              <Plus size={11} strokeWidth={1.75} aria-hidden="true" />
-              {s}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+function SkillList({ label, values, change }: { label: string; values: string[]; change: (items: string[]) => void }) {
+  return <label>{label}
+    <textarea rows={2} value={values.join(',')} placeholder="Separate skills with commas"
+      onChange={event => change(event.target.value.split(','))}
+      onBlur={() => change(values.map(value => value.trim()).filter(Boolean))} />
+  </label>;
 }
 
 function BulletInput({

@@ -1,0 +1,58 @@
+{
+  "method": "Offline execution of two statically inspected shipped module factories with synthetic data; no network or app bootstrap",
+  "sourceFile": "/private/tmp/careerzenith-public-bundles/5542126c56c1-2230-ab6897b60c14ac0a.js",
+  "modules": [
+    62495,
+    79368
+  ],
+  "cases": [
+    {
+      "name": "absent",
+      "actual": 0,
+      "expected": 0,
+      "pass": true
+    },
+    {
+      "name": "skills only",
+      "actual": 25,
+      "expected": 25,
+      "pass": true
+    },
+    {
+      "name": "description only",
+      "actual": 50,
+      "expected": 50,
+      "pass": true
+    },
+    {
+      "name": "skills and description",
+      "actual": 75,
+      "expected": 75,
+      "pass": true
+    },
+    {
+      "name": "summary and skill",
+      "actual": 100,
+      "expected": 100,
+      "pass": true
+    },
+    {
+      "name": "hidden description excluded",
+      "actual": 0,
+      "expected": 0,
+      "pass": true
+    },
+    {
+      "name": "three component overall",
+      "actual": 70,
+      "expected": 70,
+      "pass": true
+    },
+    {
+      "name": "two component overall",
+      "actual": 73,
+      "expected": 73,
+      "pass": true
+    }
+  ]
+}

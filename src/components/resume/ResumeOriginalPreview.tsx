@@ -4,8 +4,7 @@
  * PDF: signed URL (60 s) → fetch ArrayBuffer → pdf.js → canvas per page,
  *   lazy-rendered near the viewport, scaled to pane width, sharp at 2× device
  *   pixels. Page indicator, zoom controls, per-page aria-labels.
- * DOCX: signed URL → fetch → mammoth.convertToHtml → sanitised HTML in a
- *   sandboxed container. Note that Word files are approximate.
+ * DOCX: signed URL → fetch → mammoth.convertToHtml → HTML in a sandboxed frame. Note that Word files are approximate.
  *
  * Errors: friendly card with Retry + "Open original in a new tab" button.
  * Never logs file bytes or text. Never creates public URLs.
@@ -37,17 +36,6 @@ function getViewerKind(mimeType: string | null, fileName: string): ViewerKind {
   return 'unsupported';
 }
 
-/** Sanitise mammoth HTML output: strip scripts, event handlers, external URLs. */
-function sanitiseHtml(html: string): string {
-  let out = html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
-  out = out.replace(/\s(on\w+)\s*=\s*("[^"]*"|'[^']*')/gi, '');
-  out = out.replace(/\b(href|src)\s*=\s*"https?:\/\/[^"]*"/gi, (match) => {
-    const attr = match.startsWith('href="') ? 'href' : 'src';
-    return `${attr}=""`;
-  });
-  return out;
-}
-
 export const ResumeOriginalPreview: React.FC<ResumeOriginalPreviewProps> = ({
   filePath,
   fileName,
@@ -61,6 +49,8 @@ export const ResumeOriginalPreview: React.FC<ResumeOriginalPreviewProps> = ({
   const [totalPages, setTotalPages] = useState(0);
   const [zoom, setZoom] = useState(1.0);
   const [docLoaded, setDocLoaded] = useState(false);
+  const [docxHtml, setDocxHtml] = useState('');
+  const [retry, setRetry] = useState(0);
 
   const pdfDocRef = useRef<any>(null);
   const objectUrlsRef = useRef<string[]>([]);
@@ -103,7 +93,7 @@ export const ResumeOriginalPreview: React.FC<ResumeOriginalPreviewProps> = ({
       }
     })();
     return () => { cancelled = true; };
-  }, [filePath, viewer]);
+  }, [filePath, viewer, retry]);
 
   // ── PDF: load document ──
   useEffect(() => {
@@ -117,12 +107,14 @@ export const ResumeOriginalPreview: React.FC<ResumeOriginalPreviewProps> = ({
           'pdfjs-dist/build/pdf.worker.min.mjs?url'
         );
         pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-        const pdf = await pdfjs.getDocument({ data: buffer }).promise;
+        const pdf = await pdfjs.getDocument({ data: buffer.slice(0) }).promise;
         if (!cancelled) {
           pdfDocRef.current = pdf;
           setTotalPages(pdf.numPages);
           setDocLoaded(true);
           setPage(1);
+        } else {
+          await pdf.destroy();
         }
       } catch {
         if (!cancelled) {
@@ -135,16 +127,17 @@ export const ResumeOriginalPreview: React.FC<ResumeOriginalPreviewProps> = ({
   }, [buffer, viewer]);
 
   // ── DOCX: convert to HTML ──
-  const docxContainerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (viewer !== 'docx' || !buffer || docxContainerRef.current?.innerHTML) return;
+    if (viewer !== 'docx' || !buffer) return;
     let cancelled = false;
     (async () => {
       try {
         const mod = await import('mammoth');
         const { value } = await mod.convertToHtml({ arrayBuffer: buffer });
-        if (!cancelled && docxContainerRef.current) {
-          docxContainerRef.current.innerHTML = sanitiseHtml(value);
+        if (!cancelled) {
+          setDocxHtml('<!doctype html><meta charset="utf-8">' +
+            '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'">' +
+            '<style>body { color: #171717; background: #fff; padding: 1.5rem; overflow-wrap: anywhere; } img { max-width: 100%; }</style>' + value);
           setDocLoaded(true);
         }
       } catch {
@@ -286,8 +279,11 @@ export const ResumeOriginalPreview: React.FC<ResumeOriginalPreviewProps> = ({
   const handleRetry = useCallback(() => {
     setError(null);
     setBuffer(null);
+    if (pdfDocRef.current) void pdfDocRef.current.destroy();
     pdfDocRef.current = null;
+    setDocxHtml('');
     setDocLoaded(false);
+    setRetry((attempt) => attempt + 1);
     setPage(1);
   }, []);
 
@@ -404,10 +400,10 @@ export const ResumeOriginalPreview: React.FC<ResumeOriginalPreviewProps> = ({
     <section className={styles.viewer} role="region" aria-label={`Preview of ${fileName}`}>
       <div className={styles.note}>
         <p>
-          Word files are shown approximately. <strong>Export a PDF</strong> for the exact layout.
+          This preview approximates the Word layout. Download the original to open it in Word.
         </p>
       </div>
-      <div ref={docxContainerRef} className={styles.docxContainer} />
+      <iframe sandbox="" title="Original Word document preview" srcDoc={docxHtml} className={styles.docxFrame} />
       <div className={styles.downloadBar}>
         <Button type="button" variant="secondary" onClick={handleOpenInNewTab} fullWidth>
           <Download size={14} strokeWidth={1.75} aria-hidden="true" />

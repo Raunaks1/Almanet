@@ -1,3 +1,4 @@
+import { visibleResume } from './editorModel';
 /**
  * Hybrid ATS Engine — pure, deterministic, browser-only.
  *
@@ -150,7 +151,7 @@ interface SectionTexts {
 }
 
 function extractSectionTexts(data: StructuredResume): SectionTexts {
-  const skills: string[] = [...data.skills];
+  const skills = [...data.skills, ...(data.skillGroups ?? []).flatMap(group => group.values)];
   const tech: string[] = [...data.certifications]; // treat certifications as tech-ish
   const bullets: string[] = [];
   const titleRole: string[] = [];
@@ -160,12 +161,13 @@ function extractSectionTexts(data: StructuredResume): SectionTexts {
     titleRole.push(e.title);
     titleRole.push(e.company);
     if (e.location) titleRole.push(e.location);
-    bullets.push(...e.bullets);
+    if (e.tech) tech.push(e.tech);
+    bullets.push(...e.bullets, ...(e.notes ?? []));
   }
   for (const p of data.projects) {
     titleRole.push(p.title);
     if (p.tech) tech.push(p.tech);
-    bullets.push(...p.bullets);
+    bullets.push(...p.bullets, ...(p.notes ?? []));
   }
   for (const edu of data.education) {
     titleRole.push(edu.institution);
@@ -257,7 +259,7 @@ export function matchKeywordsWithAliases(
   keywords: KeywordDef[],
   data: StructuredResume,
 ): KeywordMatchResult {
-  const sections = extractSectionTexts(data);
+  const sections = extractSectionTexts(visibleResume(data));
   const normalised = normaliseKeywords(keywords);
 
   const mustHave: PlacementResult[] = [];
@@ -320,7 +322,7 @@ export function computeOverallScore(
 /* ── 4. Deterministic ATS checker (~25 rules) ──────────────────────────── */
 
 function extractAllResumeText(data: StructuredResume): string {
-  const sections = extractSectionTexts(data);
+  const sections = extractSectionTexts(visibleResume(data));
   return sections.allText;
 }
 

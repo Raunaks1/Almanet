@@ -294,7 +294,7 @@ export function analyzeResume(resumeText: string, job: AnalysisJob): ResumeAnaly
 
   // ── Check cache: keyed by (resume text hash, job canonical id) ─────────
   const resumeHash = hashString(text);
-  const jobKey = [safeJob.title, safeJob.company, safeJob.min_years, safeJob.required_skills?.join(',')].join('|');
+  const jobKey = JSON.stringify(safeJob);
   const cacheKey = `${resumeHash}|${jobKey}`;
   if (analysisCache.has(cacheKey)) {
     return analysisCache.get(cacheKey)!;
@@ -344,8 +344,9 @@ export function analyzeResume(resumeText: string, job: AnalysisJob): ResumeAnaly
     const matched: MatchedKeyword[] = [];
     const missing: MissingKeyword[] = [];
 
+    const resumeHits = findKeywords(text);
     for (const kw of allKeywords) {
-      const hits = findKeywords(text).filter((h) => h.canonical.toLowerCase() === kw.canonical.toLowerCase());
+      const hits = resumeHits.filter((h) => h.canonical.toLowerCase() === kw.canonical.toLowerCase());
       // findKeywords returns proper-case canonicals; compare lowercased.
       const hit = hits[0];
       const count = hit ? Math.min(hit.count, 3) : 0;
