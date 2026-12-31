@@ -33,6 +33,7 @@ export async function improveResumeText(
   keywords: string[],
   jobDescription = '',
   signal?: AbortSignal,
+  mode: 'ats' | 'description' = 'ats',
 ): Promise<ImproveResult> {
   const original = text;
   const description = jobDescription.trim();
@@ -43,7 +44,7 @@ export async function improveResumeText(
   if (!original.trim()) {
     return { text: original, changed: false, error: 'There is no text to improve yet.' };
   }
-  if (cleanKeywords.length === 0 && !description) {
+  if (mode === 'ats' && cleanKeywords.length === 0 && !description) {
     return {
       text: original,
       changed: false,
@@ -51,7 +52,7 @@ export async function improveResumeText(
     };
   }
 
-  const input = { text: original, keywords: cleanKeywords, jobDescription: description };
+  const input = { mode, text: original, keywords: cleanKeywords, jobDescription: description };
 
   if (!SUPABASE_URL || SUPABASE_URL.includes('placeholder')) {
     if (import.meta.env.DEV) return improveWithLocalRouter(input, signal);

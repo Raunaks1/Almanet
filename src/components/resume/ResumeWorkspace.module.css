@@ -149,6 +149,8 @@ button[aria-expanded=false] > .chevron { transform: rotate(-90deg); }
 }
 .rowText { display: flex; flex-direction: column; min-width: 0; gap: 2px; flex: 1; }
 .rowText strong { font-size: 14px; font-weight: 590; letter-spacing: -.01em; }
+.identity small { overflow-wrap: anywhere; }
+.identity small svg { vertical-align: middle; }
 .identity strong { font-size: 16px; }
 .rowText small { font-size: 13px; }
 .root .excerpt {
@@ -296,6 +298,35 @@ button[aria-expanded=false] > .chevron { transform: rotate(-90deg); }
 }
 
 
-.toolNav { display: grid; gap: 4px; margin-bottom: 18px; padding: 4px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--edge); }
-.root .toolNav button { justify-content: flex-start; padding: 0 12px; color: var(--text-2); font-weight: 550; }
-.root .toolNav button[aria-pressed=true] { background: var(--surface); color: var(--accent-text); box-shadow: 0 1px 4px #00000012, 0 0 0 1px var(--hairline); }
+.toolNav { display: flex; align-items: center; gap: 20px; margin-bottom: 18px; border-bottom: 1px solid var(--hairline); }
+.root .toolNav button { justify-content: flex-start; padding: 0 12px; color: var(--text-2); font-weight: 550; background: transparent; border: 0; min-height: 44px; white-space: nowrap; flex-shrink: 0; }
+.root .toolNav button:hover { color: var(--text); }
+.root .toolNav button[aria-pressed=true] { color: var(--accent-text); border-bottom: 2px solid var(--accent); background: transparent; box-shadow: none; }
+
+/* The document always uses paper colours, independent of the editor theme. */
+.livePaper { position: relative; container-type: inline-size; }
+.root button.paperField {
+  position: absolute; min-height: 0; border-radius: 3px; cursor: text;
+  transform: none; transition: none;
+}
+.root button.paperField:is(:hover,:focus-visible,[data-editing]) {
+  background: #0071e310; box-shadow: inset 0 0 0 1px #0071e36b;
+}
+.root button.paperField:focus-visible { outline: 3px solid #0071e366; }
+.root .paperInput {
+  position: absolute; min-width: min(180px, 100%); z-index: 1;
+  background: white; color: #1d1d1f; border-radius: 6px; color-scheme: light;
+  outline: 2px solid #0071e3; box-shadow: 0 4px 16px #11264726;
+}
+.root .paperInput :is(input,select,[contenteditable]) {
+  color: inherit; background: white; padding: 7px 9px; width: 100%; margin: 0;
+  border-radius: inherit; border: 0; outline: none; min-height: 44px;
+  font: 16px/1.35 'Times New Roman', serif; max-height: min(40dvh, 280px); overflow: auto;
+}
+.root .paperInput [contenteditable] { min-height: 64px; }
+.root .paperInput:has(.openForm) { padding-right: 44px; }
+.root .paperInput .openForm {
+  position: absolute; right: 0; top: 0; width: 44px; height: 44px;
+  color: #0061bf; background: #edf5ff; border-radius: 0 6px 6px 0;
+}
+.root .paperInput .openForm:hover { background: #d9eaff; }

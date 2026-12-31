@@ -6,6 +6,8 @@ import { jobResult, readiness } from '../../lib/resume/editorAnalysis';
 import { layoutResume } from '../../lib/resume/pdfExport';
 import { ResumeEditorSidebar } from './ResumeEditorSidebar';
 import { ResumeWorkspace } from './ResumeWorkspace';
+import { usesOriginalTemplate } from '../../lib/resume/originals';
+import { CompiledResume } from './CompiledResume';
 import { ResumePreview } from './ResumePreview';
 import { ResumeOriginalPreview } from './ResumeOriginalPreview';
 import { Customise, JobPanel, ReadinessPanel } from './StudioPanels';
@@ -116,10 +118,11 @@ function ClassicLayout(props: LayoutProps & { openStudio: () => void }) {
           <div className={s.modes}>
             <button aria-pressed={previewMode === 'original'} onClick={() => setPreviewMode('original')}>Original</button>
             <button aria-pressed={previewMode === 'optimised'} onClick={() => setPreviewMode('optimised')}>Edited</button>
-            <small>{previewMode === 'original' ? 'Uploaded file' : count === 1 ? '1 page' : count + ' pages · Spills past page one'}</small>
+            <small>{previewMode === 'original' ? 'Uploaded file' : usesOriginalTemplate(data.pageStyle?.templateId) ? '' : count === 1 ? '1 page' : count + ' pages · Spills past page one'}</small>
           </div>
           <div className={s.scroll}>
             {previewMode === 'original' ? <ResumeOriginalPreview filePath={props.filePath} fileName={resumeName} mimeType={props.mimeType} />
+              : usesOriginalTemplate(data.pageStyle?.templateId) ? <CompiledResume data={data} draftHints={props.createdResume} />
               : <ResumePreview data={data} layout={layout} className={s.paper} />}
           </div>
         </div>

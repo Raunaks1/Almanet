@@ -20,6 +20,31 @@ export const ExploreOtherSites: React.FC<ExploreOtherSitesProps> = () => {
 
   const links = buildJobSearchLinks({ role, city, fresher });
 
+  const CATEGORY_ORDER: Array<string> = [
+    'india',
+    'tech',
+    'remote',
+    'design',
+    'other',
+  ];
+  const CATEGORY_LABELS: Record<string, string> = {
+    india: 'Internships & freshers',
+    tech: 'Tech & product jobs',
+    remote: 'Remote & global jobs',
+    design: 'Design & creative jobs',
+    other: 'Other job portals',
+  };
+
+  // Group links by category while preserving a stable section order.
+  const grouped = links.reduce<Record<string, typeof links>>(
+    (acc, link) => {
+      const cat = link.category ?? 'other';
+      (acc[cat] ??= []).push(link);
+      return acc;
+    },
+    {},
+  );
+
   const handleOpen = useCallback(
     (url: string) => {
       window.open(url, '_blank', 'noopener,noreferrer');
@@ -88,21 +113,32 @@ export const ExploreOtherSites: React.FC<ExploreOtherSitesProps> = () => {
             </label>
           </div>
           <div className={styles.actions}>
-            {links.map((link) => (
-              <a
-                key={link.id}
-                href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={styles.siteLink}
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleOpen(link.url);
-                }}
-              >
-                {link.name}
-              </a>
-            ))}
+            {CATEGORY_ORDER.map((cat) => {
+              const catLinks = grouped[cat];
+              if (!catLinks || catLinks.length === 0) return null;
+              return (
+                <React.Fragment key={cat}>
+                  <span className={styles.sectionLabel}>
+                    {CATEGORY_LABELS[cat]}
+                  </span>
+                  {catLinks.map((link) => (
+                    <a
+                      key={link.id}
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.siteLink}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleOpen(link.url);
+                      }}
+                    >
+                      {link.name}
+                    </a>
+                  ))}
+                </React.Fragment>
+              );
+            })}
           </div>
           <p className={styles.note}>
             These links open other websites. Almanet is not affiliated with them.

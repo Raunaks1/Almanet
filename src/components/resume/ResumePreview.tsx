@@ -15,11 +15,13 @@ export function ResumePreview({ data, className, layout, overlay }: {
     {pages.map((page, index) => {
       const sheet = <svg key={index} className={styles.sheet} viewBox={'0 0 ' + width + ' ' + height}
         aria-label={'Page ' + (index + 1)} fontFamily={family === 'serif' ? 'Times New Roman, serif' : 'Arial, sans-serif'}>
-        {page.map(({ rule, text, x, y, size, width: length, style, color }, i) => rule
+        {page.map(({ rule, rectHeight, text, x, y, size, width: length, style, color, underline, href }, i) => rectHeight !== undefined
+          ? <rect key={i} x={x} y={y} width={length} height={rectHeight} fill={color} />
+          : rule
           ? <line key={i} x1={x} x2={x + length} y1={y} y2={y} stroke={color} strokeWidth=".5" />
           : <text key={i} x={x} y={y} fontSize={size} fill={color} textLength={length} lengthAdjust="spacingAndGlyphs"
-              fontWeight={style === 'bold' ? 700 : 400} fontStyle={style === 'italic' ? 'italic' : 'normal'}>
-              {text.split(/(https?:\/\/[^\s<>]+)/gi).map((part, n) => /^https?:\/\//i.test(part)
+              textDecoration={underline ? 'underline' : undefined} fontWeight={style.includes('bold') ? 700 : 400} fontStyle={style.includes('italic') ? 'italic' : 'normal'}>
+              {href ? <a href={href} target="_blank" rel="noreferrer">{text}</a> : text.split(/(https?:\/\/[^\s<>]+)/gi).map((part, n) => /^https?:\/\//i.test(part)
                 ? <a key={n} href={part} target="_blank" rel="noreferrer">{part}</a> : part)}
             </text>)}
       </svg>;

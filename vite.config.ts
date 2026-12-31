@@ -21,7 +21,7 @@ export default defineConfig(({ mode }) => {
         '@': path.resolve(__dirname, './src'),
       },
     },
-    base: process.env.NODE_ENV === 'production' ? '/Almanet/' : '/',
+    base: '/',
     server: {
       // Dev-only bridge to the local FreeLLMAPI router. `/llm/*` is rewritten
       // to the router's `/v1/*` surface and the unified key is attached

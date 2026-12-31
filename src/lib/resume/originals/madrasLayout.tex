@@ -1,0 +1,71 @@
+% Almanet adaptation of D Akshay Rangasai's IIT Madras Compact class.
+\usepackage{enumitem}
+\geometry{a4paper,left=26.25bp,right=26.25bp,top=20.3bp,bottom=26bp}
+\hypersetup{hidelinks}
+\pagestyle{empty}
+\AtEndDocument{\par\nobreak\hypertarget{content-end}{}}
+\setlength{\topskip}{0pt}
+\DeclareFontFamily{OT1}{madrasSans}{}
+\DeclareFontShape{OT1}{madrasSans}{m}{n}{<-> cmss10}{}
+\DeclareFontShape{OT1}{madrasSans}{m}{it}{<-> cmssi10}{}
+\DeclareFontShape{OT1}{madrasSans}{bx}{n}{<-> cmssbx10}{}
+\DeclareFontShape{OT1}{madrasSans}{bx}{it}{<-> cmbxti10}{}
+\renewcommand{\sfdefault}{madrasSans}
+\renewcommand{\rmdefault}{almarich}
+% The offline font bundle has scalable cmr10, but no cmr17 for tracking large type.
+\DeclareFontShape{OT1}{cmr}{m}{n}{<-> cmr10}{}
+\microtypesetup{letterspace=32,protrusion=false}
+\renewcommand{\hintFont}{\rmfamily\lsstyle}
+\renewcommand{\hintWidth}{\ifdim1em>20pt .721\else\ifdim1em>11pt .731\else .842\fi\fi}
+\renewcommand{\hintWeight}{\ifdim1em>20pt .65\else .06\fi}
+\newcommand{\madrasTitle}{\sffamily\bfseries\fontsize{13.9}{16}\selectfont}
+\newcommand{\contactIcon}[1]{\raisebox{-1pt}{\includegraphics[width=10pt]{madras-#1.png}}\nobreak\hspace{2pt}}
+\newcommand{\contactDot}{\hspace{8.25pt}$\bullet$\hspace{8.25pt}}
+\newcommand{\madrasHeader}[2]{%
+  \fontsize{10.5}{13.1}\selectfont\raggedright
+  \noindent\begin{minipage}[t]{\dimexpr\linewidth-78bp\relax}
+    \vspace{2.25pt}\raggedright
+    {\sffamily\bfseries\fontsize{24}{27}\selectfont #1\par}%
+    {\madrasTitle Indian Institute of Technology Madras (India)\par}%
+    \vspace{2.35pt}#2%
+  \end{minipage}\hfill
+  \begin{minipage}[t]{70.3bp}\vspace{0pt}%
+    \includegraphics[width=70.3bp,height=70.3bp]{logo.PNG}%
+  \end{minipage}\par\vspace{1.8pt}
+}
+\newcommand{\resumeSection}[2]{%
+  \par\addvspace{6.75pt}%
+  {\madrasTitle\noindent\raisebox{5pt}{#1}\rule[-2.85pt]{0pt}{2.85pt}#2\par}%
+  \nobreak\vskip 4pt\hrule height .38pt\nobreak\vskip 6pt%
+}
+\newenvironment{sectionContent}[1][0pt]{%
+  \begin{list}{}{\leftmargin=#1\rightmargin=#1\topsep=0pt\partopsep=0pt\parsep=0pt\itemsep=0pt}%
+  \item[]\raggedright
+}{\end{list}}
+\newcommand{\resumeItemListStart}{\begin{itemize}[nosep,leftmargin=15pt,label=$\circ$]}
+\newcommand{\resumeItem}[1]{\item #1}
+\newcommand{\resumeItemListEnd}{\end{itemize}}
+\newcommand{\keywords}[1]{\par\vspace{.75pt}\hangindent=15pt\noindent
+  \makebox[15pt][c]{$\circ$}\textit{\textsf{Keywords:} #1}\par}
+% Keep the four columns aligned even when the degree or school wraps.
+\newcommand{\educationCells}[4]{%
+  \noindent\parbox[t]{.35\linewidth}{#1\strut}%
+  \parbox[t]{.38\linewidth}{#2\strut}%
+  \parbox[t]{.14\linewidth}{\centering #3\strut}%
+  \parbox[t]{.13\linewidth}{\centering #4\strut}\par
+}
+\newcommand{\educationHeading}{\vspace{-6.1pt}%
+  {\sffamily\bfseries\educationCells{\centering Program}{\centering Institution/Board}{\%/CGPA}{Year}}%
+  \nobreak\vskip .25pt\hrule height .38pt\nobreak\vskip 4.5pt%
+}
+\newcommand{\educationRow}[5]{%
+  \educationCells{\raggedright\leftskip=4pt #1}{\raggedright\leftskip=4pt #2%
+    \if\relax\detokenize{#5}\relax\else\par\raggedleft\textit{#5}\hspace*{4pt}\fi}{\textbf{#3}}{#4}%
+}
+\newcommand{\skillPair}[2]{%
+  \noindent\parbox[t]{.495\linewidth}{#1}\hfill\parbox[t]{.495\linewidth}{#2}\par
+}
+\newcommand{\skillEntry}[2]{%
+  \raggedright\hangindent=12pt\noindent\makebox[12pt][l]{\hspace{1pt}$\circ$}%
+  \raisebox{4pt}{#1}#2\strut\par
+}

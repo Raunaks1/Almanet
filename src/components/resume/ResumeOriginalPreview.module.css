@@ -94,17 +94,18 @@
   align-items: center;
   gap: 16px;
   padding: 16px;
-  overflow-y: auto;
+  overflow: auto;
   flex: 1;
   min-height: 0;
 }
 
 .pdfPage {
   width: 100%;
-  max-width: 640px;
+  flex-shrink: 0;
+  align-self: flex-start;
   background: #ffffff;
   border: 1px solid var(--hairline);
-  border-radius: var(--radius-1);
+  border-radius: 0;
   box-shadow: var(--shadow-1);
   overflow: hidden;
   margin-bottom: 8px;
@@ -143,7 +144,7 @@
 
 @media (max-width: 640px) {
   .pdfPage {
-    max-width: 100%;
+    flex-shrink: 0;
   }
 
   .controls {
@@ -163,4 +164,23 @@
   height: 66dvh;
   border: 0;
   background: white;
+}
+
+
+.zoomControls button {
+  min-width: 44px;
+  min-height: 44px;
+  flex-shrink: 0;
+}
+
+.zoomValue {
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.zoomControls button:focus-visible {
+  outline: 3px solid rgb(0 113 227 / 40%);
+  outline-offset: 2px;
 }

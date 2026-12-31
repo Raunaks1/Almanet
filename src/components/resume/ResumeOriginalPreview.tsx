@@ -11,7 +11,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, ExternalLink, FileText, Loader2, RefreshCw, X } from 'lucide-react';
+import { Download, ExternalLink, FileText, Loader2, RefreshCw, Minus, Plus, X } from 'lucide-react';
 import { getResumeUrl } from '../../lib/resumes';
 import { normaliseRootMargin } from '../../lib/utils';
 import { Button } from '../ui';
@@ -159,14 +159,14 @@ export const ResumeOriginalPreview: React.FC<ResumeOriginalPreviewProps> = ({
       const pdf = pdfDocRef.current;
       if (!pdf || !canvas) return;
       const existing = renderTasksRef.current.get(pageNumber);
-      if (existing) return existing;
+      if (existing) await existing;
 
       const task = (async () => {
         try {
           const pdfPage = await pdf.getPage(pageNumber);
           const viewport = pdfPage.getViewport({ scale: 1 });
-          const scale = (containerWidth / viewport.width) * window.devicePixelRatio * zoom;
-          const cappedScale = Math.min(scale, 2 * window.devicePixelRatio);
+          const scale = (containerWidth / viewport.width) * Math.max(2, window.devicePixelRatio || 1);
+          const cappedScale = Math.min(scale, 4);
           const finalViewport = pdfPage.getViewport({ scale: cappedScale });
 
           const ctx = canvas.getContext('2d');
@@ -192,7 +192,7 @@ export const ResumeOriginalPreview: React.FC<ResumeOriginalPreviewProps> = ({
       renderTasksRef.current.set(pageNumber, task);
       return task;
     },
-    [zoom],
+    [],
   );
 
   // IntersectionObserver for lazy rendering.
@@ -239,19 +239,21 @@ export const ResumeOriginalPreview: React.FC<ResumeOriginalPreviewProps> = ({
     }
   }, [viewer, docLoaded, renderPage]);
 
-  // Re-render on zoom change.
+  // Pane resizing and zoom change the displayed page width. Render at that size.
   useEffect(() => {
-    if (viewer !== 'pdf' || !docLoaded) return;
     const container = containerRef.current;
-    if (!container) return;
-    container.querySelectorAll<HTMLElement>('[data-page-num]').forEach((el) => {
-      const pageNum = parseInt(el.dataset.pageNum ?? '0', 10);
-      const canvas = el.querySelector('canvas');
-      if (canvas && pageNum > 0) {
-        void renderPage(pageNum, canvas, el.clientWidth);
+    if (viewer !== 'pdf' || !docLoaded || !container) return;
+    const observer = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        const el = entry.target as HTMLElement;
+        const canvas = el.querySelector('canvas');
+        const number = Number(el.dataset.pageNum);
+        if (canvas && number && el.clientWidth > 0) void renderPage(number, canvas, el.clientWidth);
       }
     });
-  }, [zoom, viewer, docLoaded, renderPage]);
+    container.querySelectorAll<HTMLElement>('[data-page-num]').forEach(el => observer.observe(el));
+    return () => observer.disconnect();
+  }, [viewer, docLoaded, renderPage]);
 
   const handleZoomIn = useCallback(() => {
     setZoom((z) => Math.min(z + 0.25, 2.0));
@@ -358,9 +360,9 @@ export const ResumeOriginalPreview: React.FC<ResumeOriginalPreviewProps> = ({
               disabled={zoom <= 0.5}
               aria-label="Zoom out"
             >
-              <X size={12} strokeWidth={1.75} aria-hidden="true" />
+              <Minus size={16} strokeWidth={1.75} aria-hidden="true" />
             </Button>
-            <span className={styles.zoomValue}>{Math.round(zoom * 100)}%</span>
+            <button type="button" className={styles.zoomValue} aria-label="Fit original resume to width" onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
             <Button
               type="button"
               variant="secondary"
@@ -369,7 +371,7 @@ export const ResumeOriginalPreview: React.FC<ResumeOriginalPreviewProps> = ({
               disabled={zoom >= 2.0}
               aria-label="Zoom in"
             >
-              +
+              <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
             </Button>
           </div>
         </div>
@@ -378,6 +380,7 @@ export const ResumeOriginalPreview: React.FC<ResumeOriginalPreviewProps> = ({
             <div
               key={p}
               className={styles.pdfPage}
+              style={{ width: (zoom * 100) + '%' }}
               data-page-num={p}
               aria-label={`Resume page ${p} of ${totalPages}`}
             >

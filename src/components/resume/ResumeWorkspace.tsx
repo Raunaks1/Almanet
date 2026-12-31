@@ -1,3 +1,5 @@
+import { createdPreview } from './createdPreview';
+import { initialSkillGroups } from './skillCategories';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Download, Ellipsis, FileText, LayoutPanelLeft, PanelsTopLeft, Pencil, Redo2, Undo2, X, Palette } from 'lucide-react';
 import type { StructuredResume } from '../../types/resume';
@@ -32,6 +34,8 @@ export function ResumeWorkspace(props: LayoutProps & { openClassic: () => void }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const cards = useMemo(() => cardSections(data), [data]);
+  const preview = useMemo(() => props.createdResume ? createdPreview(data) : data, [data, props.createdResume]);
+  const previewCards = useMemo(() => preview === data ? cards : cardSections(preview), [preview, data, cards]);
   const active = cards.find(card => card.key === draft?.target.key);
   const returnTo = useRef<string>('');
   const overviewScroll = useRef(0);
@@ -98,9 +102,16 @@ export function ResumeWorkspace(props: LayoutProps & { openClassic: () => void }
     setError('');
     setHover(undefined);
   }
-  function add(card: CardSection) {
+  function add(card: CardSection, skillLabel?: string) {
+    if (card.kind === 'skills' && !data.skillGroups) {
+      const groups = initialSkillGroups();
+      const index = skillLabel ? groups.findIndex(group => group.label === skillLabel) : groups.length;
+      if (!skillLabel) groups.push({ label: '', values: [] });
+      edit({ key: card.key, index }, { ...data, skillGroups: groups });
+      return;
+    }
     const index = card.rows.length - Number(card.kind === 'skills');
-    edit({ key: card.key, index }, addRow(data, card));
+    edit({ key: card.key, index }, addRow(data, card, skillLabel));
   }
   function addSection() {
     const extras = data.customSections ?? [];
@@ -166,7 +177,7 @@ export function ResumeWorkspace(props: LayoutProps & { openClassic: () => void }
       if (key === 's') {
         e.preventDefault();
         save();
-      } else if (!draft && (key === 'z' || key === 'y')) {
+      } else if (!draft && !(e.target instanceof HTMLElement && e.target.closest('.' + s.paperInput)) && (key === 'z' || key === 'y')) {
         e.preventDefault();
         if (e.shiftKey || key === 'y') redo();
         else undo();
@@ -229,8 +240,12 @@ export function ResumeWorkspace(props: LayoutProps & { openClassic: () => void }
                 hover={setHover} collapsed={collapsed} toggle={toggle} warnings={props.parseWarnings} reRead={props.onReRead} />}
             </div>}
         </aside>
-        <WorkspaceDocument data={data} cards={cards} resumeName={props.resumeName} filePath={props.filePath} mimeType={props.mimeType}
-          previewMode={props.previewMode} setPreviewMode={setPreviewMode} active={draft?.target} hover={hover} edit={edit} canvas={canvas} />
+        <WorkspaceDocument editing={{ active: draft?.target, change: onChange, record }} createdResume={props.createdResume} data={preview} cards={previewCards} resumeName={props.resumeName} filePath={props.filePath} mimeType={props.mimeType}
+          previewMode={props.previewMode} setPreviewMode={setPreviewMode} active={draft?.target} hover={hover} edit={target => {
+            const card = cards.find(item => item.key === target.key);
+            if (card && target.index === 0 && !card.rows.length) add(card);
+            else edit(target);
+          }} canvas={canvas} />
         {canvas && !library && !draft && <button className={s.library} onClick={() => setLibrary(true)}>
           <LayoutPanelLeft size={16} />Sections
         </button>}

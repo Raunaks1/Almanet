@@ -2,8 +2,8 @@
 
 ## `improve-resume`
 
-Rewrites a block of resume text to include the keywords the rule-based ATS
-engine found missing. The provider key is stored as a Supabase secret and only
+Rewrites selected resume text for clarity. The description toolbar sends
+`{ mode: "description", text, keywords: [] }`. ATS rewrites can also supply job context. The provider key is stored as a Supabase secret and only
 ever used inside the function.
 
 ### Deploy

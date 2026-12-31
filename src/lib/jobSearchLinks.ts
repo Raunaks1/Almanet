@@ -6,6 +6,7 @@ export interface JobSearchLink {
   id: string;
   name: string;
   url: string;
+  category?: 'india' | 'tech' | 'remote' | 'design';
 }
 
 export interface JobSearchParams {
@@ -21,8 +22,9 @@ const SITES: Array<{
   id: string;
   name: string;
   internshipStyle: boolean;
+  category?: 'india' | 'tech' | 'remote' | 'design';
   generalUrl: string;
-  searchUrl: (params: { keyword: string; city: string }) => string;
+  searchUrl: (params: { keyword: string; city: string; fresher?: boolean }) => string;
 }> = [
   {
     id: 'linkedin',
@@ -105,6 +107,205 @@ const SITES: Array<{
       return `https://weworkremotely.com/remote-jobs/search?${params.toString()}`;
     },
   },
+  // ── Internships & Freshers (India) ──
+  {
+    id: 'internshala',
+    name: 'Internshala',
+    internshipStyle: true,
+    category: 'india',
+    generalUrl: 'https://internshala.com/internships/',
+    searchUrl: ({ keyword, city }) => {
+      if (!keyword) return 'https://internshala.com/internships/';
+      const roleSlug = slugify(keyword).replace(/(?:-intern|-internship)$/, '');
+      if (!roleSlug) return 'https://internshala.com/internships/';
+      const cityPart = city ? `-in-${slugify(city)}` : '';
+      return `https://internshala.com/internships/${roleSlug}-internship${cityPart}/`;
+    },
+  },
+  {
+    id: 'unstop',
+    name: 'Unstop',
+    internshipStyle: true,
+    category: 'india',
+    generalUrl: 'https://unstop.com/jobs',
+    searchUrl: ({ keyword, city, fresher }) => {
+      const params = new URLSearchParams();
+      if (keyword) params.set('searchTerm', keyword);
+      if (city) params.set('location', city);
+      const base = fresher ? 'https://unstop.com/internships' : 'https://unstop.com/jobs';
+      return `${base}?${params.toString()}`;
+    },
+  },
+  {
+    id: 'cuvette',
+    name: 'Cuvette',
+    internshipStyle: true,
+    category: 'india',
+    generalUrl: 'https://cuvette.tech/',
+    searchUrl: () => 'https://cuvette.tech/',
+  },
+  {
+    id: 'superset',
+    name: 'Superset',
+    internshipStyle: true,
+    category: 'india',
+    generalUrl: 'https://joinsuperset.com/',
+    searchUrl: () => 'https://joinsuperset.com/',
+  },
+  {
+    id: 'freshersworld',
+    name: 'Freshersworld',
+    internshipStyle: false,
+    category: 'india',
+    generalUrl: 'https://www.freshersworld.com/jobs',
+    searchUrl: ({ keyword, city }) => {
+      const roleSlug = slugify(keyword);
+      if (!roleSlug) return 'https://www.freshersworld.com/jobs';
+      const cityPart = city ? `-in-${slugify(city)}` : '';
+      return `https://www.freshersworld.com/jobs/jobsearch/${roleSlug}-jobs${cityPart}`;
+    },
+  },
+  // ── Tech & Product Roles (India) ──
+  {
+    id: 'cutshort',
+    name: 'Cutshort',
+    internshipStyle: false,
+    category: 'tech',
+    generalUrl: 'https://cutshort.io/jobs',
+    searchUrl: ({ keyword, city }) => {
+      const roleSlug = slugify(keyword);
+      if (!roleSlug) return 'https://cutshort.io/jobs';
+      const cityPart = city ? `-in-${slugify(city)}` : '';
+      return `https://cutshort.io/jobs/${roleSlug}-jobs${cityPart}`;
+    },
+  },
+  {
+    id: 'hirist',
+    name: 'Hirist',
+    internshipStyle: false,
+    category: 'tech',
+    generalUrl: 'https://www.hirist.tech/',
+    searchUrl: ({ keyword }) => {
+      const roleSlug = slugify(keyword);
+      if (!roleSlug) return 'https://www.hirist.tech/';
+      return `https://www.hirist.tech/k/${roleSlug}-jobs.html`;
+    },
+  },
+  {
+    id: 'foundit',
+    name: 'Foundit',
+    internshipStyle: false,
+    category: 'tech',
+    generalUrl: 'https://www.foundit.in/srp/results',
+    searchUrl: ({ keyword, city }) => {
+      const params = new URLSearchParams();
+      if (keyword) params.set('query', keyword);
+      if (city) params.set('locations', city);
+      return `https://www.foundit.in/srp/results?${params.toString()}`;
+    },
+  },
+  {
+    id: 'shine',
+    name: 'Shine',
+    internshipStyle: false,
+    category: 'tech',
+    generalUrl: 'https://www.shine.com/job-search/',
+    searchUrl: ({ keyword, city }) => {
+      const roleSlug = slugify(keyword);
+      if (!roleSlug) return 'https://www.shine.com/job-search/';
+      const cityPart = city ? `-in-${slugify(city)}` : '';
+      return `https://www.shine.com/job-search/${roleSlug}-jobs${cityPart}`;
+    },
+  },
+  // ── Remote / Global / Startup ──
+  {
+    id: 'remotive',
+    name: 'Remotive',
+    internshipStyle: false,
+    category: 'remote',
+    generalUrl: 'https://remotive.com/remote-jobs',
+    searchUrl: ({ keyword }) => {
+      const params = new URLSearchParams();
+      if (keyword) params.set('search', keyword);
+      return `https://remotive.com/remote-jobs?${params.toString()}`;
+    },
+  },
+  {
+    id: 'remoteok',
+    name: 'Remote OK',
+    internshipStyle: false,
+    category: 'remote',
+    generalUrl: 'https://remoteok.com/',
+    searchUrl: ({ keyword }) => {
+      const roleSlug = slugify(keyword);
+      if (!roleSlug) return 'https://remoteok.com/';
+      return `https://remoteok.com/remote-${roleSlug}-jobs`;
+    },
+  },
+  {
+    id: 'simplify',
+    name: 'Simplify Jobs',
+    internshipStyle: true,
+    category: 'remote',
+    generalUrl: 'https://simplify.jobs/jobs',
+    searchUrl: ({ keyword, city }) => {
+      const params = new URLSearchParams();
+      if (keyword) params.set('q', keyword);
+      if (city) params.set('location', city);
+      return `https://simplify.jobs/jobs?${params.toString()}`;
+    },
+  },
+  {
+    id: 'jobspresso',
+    name: 'Jobspresso',
+    internshipStyle: false,
+    category: 'remote',
+    generalUrl: 'https://jobspresso.co/remote-work/',
+    searchUrl: ({ keyword }) => {
+      const params = new URLSearchParams();
+      if (keyword) params.set('s', keyword);
+      return `https://jobspresso.co/remote-work/?${params.toString()}`;
+    },
+  },
+  // ── Design & Engineering / Comp ──
+  {
+    id: 'dribbble',
+    name: 'Dribbble Jobs',
+    internshipStyle: false,
+    category: 'design',
+    generalUrl: 'https://dribbble.com/jobs',
+    searchUrl: ({ keyword, city }) => {
+      const params = new URLSearchParams();
+      if (keyword) params.set('keyword', keyword);
+      if (city) params.set('location', city);
+      return `https://dribbble.com/jobs?${params.toString()}`;
+    },
+  },
+  {
+    id: 'behance',
+    name: 'Behance Jobs',
+    internshipStyle: false,
+    category: 'design',
+    generalUrl: 'https://www.behance.net/joblist',
+    searchUrl: ({ keyword }) => {
+      const params = new URLSearchParams();
+      if (keyword) params.set('search', keyword);
+      return `https://www.behance.net/joblist?${params.toString()}`;
+    },
+  },
+  {
+    id: 'levelsfyi',
+    name: 'Levels.fyi Jobs',
+    internshipStyle: false,
+    category: 'design',
+    generalUrl: 'https://www.levels.fyi/jobs',
+    searchUrl: ({ keyword, city }) => {
+      const params = new URLSearchParams();
+      if (keyword) params.set('searchText', keyword);
+      if (city) params.set('locationSlug', city);
+      return `https://www.levels.fyi/jobs?${params.toString()}`;
+    },
+  },
 ];
 
 // Lowercase slug with hyphens; strips special characters so no encoding
@@ -134,8 +335,9 @@ export function buildJobSearchLinks({
     return {
       id: site.id,
       name: site.name,
+      category: site.category,
       url: hasRole
-        ? site.searchUrl({ keyword, city: city.trim() })
+        ? site.searchUrl({ keyword, city: city.trim(), fresher })
         : site.generalUrl,
     };
   });

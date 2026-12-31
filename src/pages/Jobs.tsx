@@ -7,8 +7,10 @@ import {
   Briefcase,
   ChevronDown,
   Edit2,
+  ExternalLink,
   FileText,
   IndianRupee,
+  Link2,
   MapPin,
   Plus,
   Search,
@@ -22,7 +24,7 @@ import { ResumePanel } from '../components/jobs/ResumePanel';
 import { OptimiseModal } from '../components/resume/OptimiseModal';
 import { analyzeResume, buildAnalysisJob, labelForScore, type AnalysisJob } from '../lib/resume/analyzeResume';
 import { useResumes } from '../lib/resume/useResumes';
-import { listStagger } from '../lib/motion';
+import { listStagger, SPRING } from '../lib/motion';
 import { SAVED_JOBS_STORAGE_KEY } from '../data/jobBoardSeed';
 import type { Job } from '../types/job-matching';
 import {
@@ -35,6 +37,7 @@ import {
 } from '../components/ui';
 import { ExploreOtherSites } from '../components/jobs/ExploreOtherSites';
 import { CompanyLogo } from '../components/jobs/CompanyLogo';
+import { readJobApplication } from '../components/jobs/jobApplication';
 import styles from './Jobs.module.css';
 
 export interface JobPost {
@@ -165,7 +168,7 @@ const Jobs: React.FC = () => {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [isApproved, setIsApproved] = useState(false);
   const [isNewJobModalOpen, setIsNewJobModalOpen] = useState(false);
-  const [isEditJobModalOpen, setIsEditJobModalOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<'job' | 'application' | null>(null);
   const [isOptimiseModalOpen, setIsOptimiseModalOpen] = useState(false);
   const [jobToEdit, setJobToEdit] = useState<JobPost | null>(null);
   const [isResumePanelOpen, setIsResumePanelOpen] = useState(false);
@@ -300,9 +303,9 @@ const Jobs: React.FC = () => {
 
   const { show: showToast } = useToast();
 
-  const handleEditJob = (job: JobPost) => {
+  const handleEditJob = (job: JobPost, target: 'job' | 'application' = 'job') => {
     setJobToEdit(job);
-    setIsEditJobModalOpen(true);
+    setEditTarget(target);
   };
 
   const handleDeleteJob = async (job: JobPost) => {
@@ -503,7 +506,7 @@ const Jobs: React.FC = () => {
 
             // Description expansion state per job
             const isDescriptionExpanded = expandedDescriptions.has(job.id);
-            const description = job.summary?.[0] || '';
+            const { description, url: applyUrl } = readJobApplication(job.summary?.[0] || '');
             const descriptionTooLong = description.length > 120 || description.split('\n').length > 3;
 
             return (
@@ -593,9 +596,14 @@ const Jobs: React.FC = () => {
                 </div>
 
                 {/* Description Block */}
-                <div id={`job-description-${job.id}`} className={`${styles.descriptionBlock} ${descriptionTooLong && !isDescriptionExpanded ? styles.descriptionCollapsed : styles.descriptionExpanded}`}>
-                  {description}
-                </div>
+                {description && (
+                  <div
+                    id={`job-description-${job.id}`}
+                    className={`${styles.descriptionBlock} ${descriptionTooLong && !isDescriptionExpanded ? styles.descriptionCollapsed : styles.descriptionExpanded}`}
+                  >
+                    {description}
+                  </div>
+                )}
 
                 {/* Read more / Less button */}
                 {descriptionTooLong && (
@@ -635,23 +643,53 @@ const Jobs: React.FC = () => {
                       <span className={styles.matchLabel}>{labelForScore(analysis.score)}</span>
                     </div>
                     <p className={styles.atsNote}>ATS match · estimate</p>
-
-                    {/* Optimise button */}
-                    <Button
-                      size="sm"
-                      onClick={() => handleOptimise(analysisJob, job.id)}
-                      className={styles.optimiseBtn}
-                    >
-                      Optimise <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
-                    </Button>
                   </>
                 ) : (
                   <span className={styles.atsNote}>Upload or select a readable resume to compare it with this job.</span>
                 )}
-                {!analysis && <Button variant="plain" size="sm" className={styles.changeResumeBtn} onClick={() => setIsResumePanelOpen(true)}>
-                  Upload / select resume
-                </Button>}
               </aside>
+
+              <footer className={styles.jobActions}>
+                {applyUrl ? (
+                  <motion.a
+                    className={styles.applyLink}
+                    href={applyUrl.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Apply for this job — ${job.title} at ${job.company} (opens ${applyUrl.hostname} in a new tab)`}
+                    title={`Open ${applyUrl.hostname} in a new tab`}
+                    whileTap={reduced ? undefined : { scale: 0.97 }}
+                    transition={SPRING}
+                  >
+                    Apply for this job
+                    <ExternalLink size={15} strokeWidth={1.75} aria-hidden="true" />
+                  </motion.a>
+                ) : canModify && jobPost ? (
+                  <Button
+                    size="sm"
+                    variant="tinted"
+                    iconLeft={<Link2 size={16} strokeWidth={1.75} aria-hidden="true" />}
+                    onClick={() => handleEditJob(jobPost, 'application')}
+                  >
+                    Add application link
+                  </Button>
+                ) : (
+                  <span className={styles.noApplyLink}>No application link provided</span>
+                )}
+                {analysis ? (
+                  <Button
+                    size="sm"
+                    iconRight={<ArrowRight size={15} strokeWidth={1.75} aria-hidden="true" />}
+                    onClick={() => handleOptimise(analysisJob, job.id)}
+                  >
+                    Optimise resume
+                  </Button>
+                ) : (
+                  <Button variant="tinted" size="sm" onClick={() => setIsResumePanelOpen(true)}>
+                    Upload / select resume
+                  </Button>
+                )}
+              </footer>
             </motion.article>
             );
           })}
@@ -678,11 +716,12 @@ const Jobs: React.FC = () => {
       />
 
       <NewJobModal
-        isOpen={isEditJobModalOpen}
-        onClose={() => setIsEditJobModalOpen(false)}
+        isOpen={editTarget !== null}
+        focusApplication={editTarget === 'application'}
+        onClose={() => setEditTarget(null)}
         jobToEdit={jobToEdit ?? undefined}
         onSuccess={async () => {
-          setIsEditJobModalOpen(false);
+          setEditTarget(null);
           setJobToEdit(null);
           await handleRefreshJobs();
         }}

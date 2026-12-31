@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { jsPDF } from 'jspdf';
 import { readResumePdf } from '../extractResumeText';
+import { PersonalInformation } from '../../components/resume/PersonalInformation';
 import { ResumePreview } from '../../components/resume/ResumePreview';
 import { parseRawTextToStructured, serializeStructuredResume } from './parseResume';
 import { createResumePdf } from './pdfExport';
@@ -167,5 +168,31 @@ describe('resume editor workflow', () => {
     expect(second.isCurrent(next)).toBe(true);
     second.invalidate();
     expect(second.isCurrent(next)).toBe(false);
+  });
+});
+
+describe('personal information form', () => {
+  it('opens an older draft with its name, contact details and custom link intact', () => {
+    const data = parseRawTextToStructured('Asha Rao\nasha@example.test');
+    const info = { ...data.personalInfo, name: 'Asha Rao', email: 'asha@example.test', extra: ['Existing address'], links: ['https://example.test'] };
+    const html = renderToStaticMarkup(<PersonalInformation info={info} change={() => {}} pending={() => {}} />);
+    for (const value of ['Asha', 'Rao', 'asha@example.test', 'Existing address', 'https://example.test']) {
+      expect(html).toContain(value);
+    }
+  });
+
+  it('restores structured personal details and includes the location in resume text', () => {
+    const data = parseRawTextToStructured('Asha Rao\nasha@example.test');
+    Object.assign(data.personalInfo, {
+      firstName: 'Asha', lastName: 'Rao', city: 'Pune', state: 'Maharashtra', country: 'India',
+      photo: 'data:image/jpeg;base64,example',
+    });
+    let stored = '';
+    writeResumeDraft({ setItem: (_, value) => { stored = value; } }, 'resume', data);
+    const restored = readResumeDraft({ getItem: () => stored }, 'resume')!;
+    expect(restored.personalInfo).toEqual(data.personalInfo);
+    const text = serializeStructuredResume(restored);
+    expect(text).toContain('Pune, Maharashtra, India');
+    expect(text).not.toContain('base64');
   });
 });

@@ -1,0 +1,23 @@
+% Almanet layout overrides for Jake Gutierrez's resume (MIT).
+\usepackage{graphicx}
+\usepackage[letterpaper, left=27bp, right=27bp, top=24.2bp, bottom=28bp]{geometry}
+\newcommand{\jakeName}[1]{{%
+  \renewcommand{\hintWidth}{.78}\renewcommand{\hintWeight}{.78}%
+  \bfseries\Huge #1\leavevmode\par}\vspace{2.9pt}%
+}
+\newcommand{\resumeSection}[2]{%
+  \par\addvspace{6.35pt}%
+  {\scshape\large\noindent\raisebox{4pt}{#1}\scalebox{.86}[1]{#2}\par}%
+  \nobreak\vskip 4.5pt\hrule height .42pt\nobreak\vskip 4.55pt%
+}
+\renewcommand{\resumeItemListStart}{\begin{itemize}[nosep,leftmargin=18pt,label=$\bullet$]}
+\renewcommand{\resumeItem}[1]{\item #1}
+\renewcommand{\resumeItemListEnd}{\end{itemize}}
+\newenvironment{sectionContent}{%
+  \begin{list}{}{\leftmargin=7.5pt\rightmargin=7.5pt\topsep=0pt\partopsep=0pt\parsep=0pt\itemsep=0pt}%
+  \item[]\raggedright
+}{\end{list}}
+\newcommand{\skillEntry}[2]{%
+  \par\hangindent=10pt\noindent\makebox[10pt][c]{\scalebox{.8}{$\bullet$}}%
+  \raisebox{4pt}{#1}#2\par
+}

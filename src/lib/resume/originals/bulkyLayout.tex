@@ -1,0 +1,77 @@
+% Bulky Content. All geometry and type sizes come from the current page settings.
+\documentclass[10pt]{article}
+\usepackage{geometry,graphicx,array,enumitem,xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage[protrusion=false,expansion=false]{microtype}
+\input{glyphtounicode}
+\pdfgentounicode=1
+\definecolor{resumeink}{HTML}{3333B3}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\setlength{\topskip}{0pt}
+\raggedbottom
+\AtEndDocument{\par\nobreak\hypertarget{content-end}{}}
+\renewcommand{\rmdefault}{almarich}
+\DeclareFontShape{OT1}{cmr}{m}{n}{<-> cmr10}{}
+\DeclareFontFamily{OT1}{bulkySans}{}
+\DeclareFontShape{OT1}{bulkySans}{m}{n}{<-> cmss10}{}
+\DeclareFontShape{OT1}{bulkySans}{m}{it}{<-> cmssi10}{}
+\DeclareFontShape{OT1}{bulkySans}{bx}{n}{<-> cmssbx10}{}
+\DeclareFontShape{OT1}{bulkySans}{bx}{it}{<-> cmbxti10}{}
+\renewcommand{\sfdefault}{bulkySans}
+\microtypesetup{letterspace=32}
+% A larger type setting can make a prompt wider than a table cell.
+\newcommand{\fitLabel}[1]{%
+  \leavevmode\begingroup\setbox2=\hbox{#1}%
+  \ifdim\wd2>\linewidth\resizebox{\linewidth}{!}{\box2}\else\box2\fi
+  \endgroup
+}
+\newcommand{\bulkyName}[1]{%
+  {\centering\bfseries\fontsize{\nameSize}{\nameLead}\selectfont
+   \renewcommand{\hintWidth}{.725}\renewcommand{\hintWeight}{.65}#1\par}%
+}
+\newcommand{\profileLine}[1]{{\centering\vspace{-.8pt}\textit{#1}\par}}
+\newcommand{\contactIcon}[1]{\raisebox{-1pt}{\includegraphics[width=.9em]{#1.png}}\nobreak\hspace{2pt}}
+\newcommand{\contactSep}{\hskip4pt plus 1fill\vrule height .88em depth .25em width .6pt\hskip4pt plus 1fill}
+\newcommand{\contacts}[1]{%
+  \par\vskip 3.6pt\hrule height .65pt\vskip 3.7pt
+  \begingroup
+    \setbox0=\hbox{#1}%
+    \ifdim\wd0>\linewidth
+      \renewcommand{\contactSep}{\quad$\vert$\quad}%
+      \centering #1\par
+    \else
+      \noindent\hbox to \linewidth{#1}\par
+    \fi
+  \endgroup\vspace{-2.05pt}
+}
+\newcommand{\resumeSection}[2]{%
+  \par\addvspace{\sectionGap}%
+  {\color{resumeink}\bfseries\fontsize{\headingSize}{\headingLead}\selectfont
+   \noindent\raisebox{4pt}{#1}#2\par
+   \nobreak\vskip 4.025pt\hrule height .65pt}%
+  \nobreak\vskip 4.5pt
+}
+\newcommand{\resumeItemListStart}{\begin{itemize}[nosep,leftmargin=12pt,label=$\bullet$]}
+\newcommand{\resumeItem}[1]{\item #1}
+\newcommand{\resumeItemListEnd}{\end{itemize}}
+% Typeset rows individually so the table can break between qualifications.
+\newcommand{\educationRow}[4]{%
+  \par\nointerlineskip\noindent
+  \begingroup
+  \setlength{\tabcolsep}{3pt}\setlength{\arrayrulewidth}{.6pt}%
+  \renewcommand{\arraystretch}{1.51}%
+  \begin{tabular}{|*{1}{>{\centering\arraybackslash}m{\dimexpr.2\linewidth-7.5pt\relax}|}%
+                    *{2}{>{\centering\arraybackslash}m{\dimexpr.3\linewidth-7.5pt\relax}|}%
+                    >{\centering\arraybackslash}m{\dimexpr.2\linewidth-7.5pt\relax}|}
+    \hline #1&#2&#3&#4\\\hline
+  \end{tabular}\par\endgroup
+}
+\newcommand{\educationHeading}{%
+  \vskip-1.4pt\educationRow{\textbf{Year}}{\textbf{Degree}}{\textbf{Institute}}{\fitLabel{\textbf{CGPA/MARKS}}}\nobreak
+}
+\newcommand{\skillLine}[2]{%
+  \par\noindent\parbox[t]{.279\linewidth}{\raggedright\textbf{#1}\strut}%
+  \parbox[t]{.721\linewidth}{\raggedright #2\strut}\par
+}

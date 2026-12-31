@@ -281,8 +281,6 @@
   text-align: center;
 }
 
-.optimiseBtn { margin-top: 8px; }
-
 /* ── Logo.dev attribution (free-tier backlink) ── */
 .logoAttribution {
   margin: 4px 0 0;
@@ -566,11 +564,6 @@
   cursor: pointer;
 }
 
-.optimiseBtn {
-  width: 100%;
-  height: 40px;
-}
-
 /* Summary bullet already removed above */
 .summaryItem::before {
   display: none;
@@ -600,7 +593,6 @@
 .ringText { font-size: 23px; }
 .ringProgress { transition: none; }
 .atsNote { color: var(--text-2); text-align: left; margin: 0; flex-basis: 100%; }
-.optimiseBtn { min-height: 44px; margin: 0; }
 .jobScoreAside {
   gap: 8px;
   padding: 16px 0 0;
@@ -620,11 +612,56 @@
 .scoreValue { font: var(--type-headline); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
 .scoreSummary .matchLabel { font: var(--type-caption); font-weight: 500; color: var(--text-2); }
 .jobScoreAside .atsNote { line-height: 1.6; text-align: center; }
-.jobScoreAside .optimiseBtn { width: auto; align-self: center; padding-inline: 20px; }
 .scoreSummary .matchLabel { text-align: center; }
 .matchLabel { text-align: left; }
+
+.jobActions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.jobActions > * {
+  flex: 1 1 168px;
+  min-height: 44px;
+}
+@media (max-width: 1023px) {
+  .jobActions > * {
+    scroll-margin-block: calc(88px + env(safe-area-inset-top, 0px)) calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+}
+.applyLink {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  color: var(--text);
+  font: var(--type-footnote);
+  font-weight: 600;
+  transition: transform var(--dur-fast) var(--ease-standard);
+}
+.noApplyLink {
+  display: grid;
+  place-items: center;
+  font: var(--type-footnote);
+  color: var(--text-2);
+  text-align: center;
+}
+@media (hover: hover) and (pointer: fine) {
+  .applyLink:hover {
+    background: var(--surface-3);
+    transform: translateY(-1px);
+  }
+}
 @container (min-width: 560px) {
   .jobCard { grid-template-columns: minmax(0, 1fr) clamp(156px, 27%, 188px); }
+  .jobActions > * { flex: 0 0 176px; }
   .jobScoreAside {
     padding: 0 0 0 16px;
     border-top: 0;
@@ -637,6 +674,6 @@
   .actionButtons { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .jobCard { transition: none; }
-  .jobCard:hover { transform: none; }
+  .jobCard, .applyLink { transition: none; }
+  .jobCard:hover, .applyLink:hover { transform: none; }
 }

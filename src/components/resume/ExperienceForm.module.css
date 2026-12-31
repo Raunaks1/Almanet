@@ -1,0 +1,13 @@
+.panel { display: grid; gap: 24px; container-type: inline-size; }
+.group, .date { min-width: 0; padding: 0; margin: 0; border: 0; }
+.group > legend { padding: 0; margin-bottom: 12px; font: var(--type-headline); letter-spacing: -.02em; }
+.grid { display: grid; gap: 12px; }
+@container (min-width: 390px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.date > legend { padding: 0; font-size: 14px; font-weight: 550; }
+.date > div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.date:disabled { opacity: .6; }
+.options, .suggestions { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; }
+.suggestions { margin-bottom: 20px; }
+.panel .suggestions button { border-radius: 999px; }
+.sample { justify-self: start; }
+.group details summary { min-height: 44px; padding-block: 12px; cursor: pointer; color: var(--quiet); }

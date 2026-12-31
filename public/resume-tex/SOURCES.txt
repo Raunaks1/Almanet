@@ -1,0 +1,8 @@
+Browser pdfTeX worker and WASM: https://github.com/swimmingbrain/texbrain/tree/34edceddc82a8ff0a592ab62bebf060810b8302d/static/swiftlatex
+Format, packages and font assets: corresponding texbrain static/texlive distribution, supplemented from TeX Live 2026 (preprint, marvosym, latex-fonts, palatino, courier and cm-super). Original notices are retained in source files.
+Jake Gutierrez: https://www.overleaf.com/latex/templates/jakes-resume/syzfjbzwjncs
+Sourabh Bajaj: https://github.com/sb2nov/resume
+IIT Madras Compact: https://github.com/akshayrangasai/IITMLatextResume (class startup command corrected from NeedsTexFormat to NeedsTeXFormat). This edition includes the institute name and logo.
+MNIT Jaipur by Shubham Soni, CC BY 4.0 (gallery edition). Header fields and sections bound to editor content. https://www.overleaf.com/latex/templates/mnit-jaipur-resume-template/tvpksfpqhtvj
+IIT Madras Compact contact symbols rendered from Lucide Phone, Mail and Link. See LICENSE-Lucide.txt.
+Bulky Content uses the same contact symbols and Lucide MapPin. See LICENSE-Lucide.txt.

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Modal, Button, FormField, Input, Textarea, Select, useToast } from './ui';
+import { formatJobApplication, readJobApplication } from './jobs/jobApplication';
 import type { JobPost } from '../pages/Jobs';
 
 interface NewJobModalProps {
@@ -8,14 +9,16 @@ interface NewJobModalProps {
   onClose: () => void;
   onSuccess: (newJob: JobPost) => void;
   jobToEdit?: JobPost;
+  focusApplication?: boolean;
 }
 
-export const NewJobModal: React.FC<NewJobModalProps> = ({ isOpen, onClose, onSuccess, jobToEdit }) => {
+export const NewJobModal: React.FC<NewJobModalProps> = ({ isOpen, onClose, onSuccess, jobToEdit, focusApplication }) => {
   const { show: showToast } = useToast();
   const isEditing = !!jobToEdit;
   const [jobTitle, setJobTitle] = useState(jobToEdit?.title || '');
   const [companyName, setCompanyName] = useState(jobToEdit?.company || '');
-  const [companyWebsite, setCompanyWebsite] = useState('');
+  const [jobOpeningUrl, setJobOpeningUrl] = useState('');
+  const openingUrlRef = React.useRef<HTMLInputElement>(null);
   const [jobType, setJobType] = useState<JobPost['type']>(jobToEdit?.type || 'Full-time');
   const [expFrom, setExpFrom] = useState('-- From --');
   const [expTo, setExpTo] = useState('-- To --');
@@ -23,7 +26,9 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({ isOpen, onClose, onSuc
   const [receiveApp, setReceiveApp] = useState('email');
   const [contactEmail, setContactEmail] = useState('');
   const [jobArea, setJobArea] = useState('');
-  const [description, setDescription] = useState(jobToEdit?.description || '');
+  const [jobDetails, setJobDetails] = useState('');
+  const { description, url, error: openingUrlError } = formatJobApplication(jobDetails, jobOpeningUrl);
+  const applicationHintId = React.useId();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -71,11 +76,11 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({ isOpen, onClose, onSuc
       setSubmitError('Job description is required.');
       return;
     }
-    if (companyWebsite.trim()) {
+    if (jobOpeningUrl.trim()) {
       try {
-        new URL(companyWebsite.trim());
+        new URL(jobOpeningUrl.trim());
       } catch {
-        setSubmitError('Please enter a valid company website URL.');
+        setSubmitError('Please enter a valid job opening URL.');
         return;
       }
     }
@@ -160,7 +165,7 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({ isOpen, onClose, onSuc
       // Reset form
       setJobTitle('');
       setCompanyName('');
-      setCompanyWebsite('');
+      setJobOpeningUrl('');
       setJobType('Full-time');
       setExpFrom('-- From --');
       setExpTo('-- To --');
@@ -168,7 +173,7 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({ isOpen, onClose, onSuc
       setReceiveApp('email');
       setContactEmail('');
       setJobArea('');
-      setDescription('');
+      setJobDetails('');
       onClose();
     } catch (err: any) {
       console.error('Job error:', err);
@@ -206,8 +211,23 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({ isOpen, onClose, onSuc
     setCompanyName(jobToEdit.company);
     setLocation(jobToEdit.location);
     setJobType(jobToEdit.type as JobPost['type']);
-    setDescription(jobToEdit.description);
+    const application = readJobApplication(jobToEdit.description || '');
+    setJobDetails(application.description);
+    setJobOpeningUrl(application.url?.href ?? '');
+    setSubmitError(null);
   }, [isOpen, jobToEdit]);
+
+  // The card's Add application link shortcut opens the existing editor.
+  useEffect(() => {
+    if (!isOpen || !focusApplication) return;
+    const frame = requestAnimationFrame(() => {
+      const field = openingUrlRef.current;
+      if (!field) return;
+      field.focus({ preventScroll: true });
+      field.scrollIntoView({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isOpen, focusApplication]);
 
   // Prefill contact email from the authenticated session when the modal opens (create mode only).
   useEffect(() => {
@@ -245,7 +265,7 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({ isOpen, onClose, onSuc
           <Button variant="secondary" onClick={onClose} disabled={isSubmitting}>
             Cancel
           </Button>
-          <Button onClick={handleSubmit} loading={isSubmitting} disabled={isSubmitting}>
+          <Button onClick={handleSubmit} loading={isSubmitting} disabled={isSubmitting || !!openingUrlError}>
             {isEditing ? 'Update job' : 'Post job'}
           </Button>
         </>
@@ -343,16 +363,34 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({ isOpen, onClose, onSuc
                 />
               </FormField>
             </div>
-            <FormField label="Company website" error={submitError?.includes('website URL') ? 'Please enter a valid company website URL.' : undefined}>
-              <Input
-                value={companyWebsite}
-                onChange={(e) => {
-                  setCompanyWebsite(e.target.value);
-                  clearError();
-                }}
-                placeholder="https://…"
-              />
-            </FormField>
+            <div>
+              <FormField label="Job opening URL" error={openingUrlError}>
+                <Input
+                  ref={openingUrlRef}
+                  type="url"
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-describedby={openingUrlError ? undefined : applicationHintId}
+                  value={jobOpeningUrl}
+                  onChange={(e) => {
+                    setJobOpeningUrl(e.target.value);
+                    clearError();
+                  }}
+                  placeholder="https://careers.example.com/jobs/123"
+                />
+              </FormField>
+              {!openingUrlError && (
+                <p
+                  id={applicationHintId}
+                  style={{ marginTop: 8, font: 'var(--type-footnote)', color: 'var(--text-2)', overflowWrap: 'anywhere' }}
+                >
+                  {url
+                    ? `“Apply for this job” will open ${url.hostname} in a new tab.`
+                    : 'Paste the direct link to this role to show “Apply for this job” on the job card.'}
+                </p>
+              )}
+            </div>
           </div>
         </section>
 
@@ -397,11 +435,15 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({ isOpen, onClose, onSuc
 
         <section>
           <div style={sectionTitle}>Description</div>
-          <FormField label="Job details" required error={!description.trim() ? 'Job description is required.' : submitError?.includes('Job description') ? 'Job description is required.' : undefined}>
+          <FormField
+            label="Job details"
+            required
+            error={!jobDetails.trim() ? 'Job description is required.' : submitError?.includes('Job description') ? 'Job description is required.' : undefined}
+          >
             <Textarea
-              value={description}
+              value={jobDetails}
               onChange={(e) => {
-                setDescription(e.target.value);
+                setJobDetails(e.target.value);
                 clearError();
               }}
               placeholder="Describe the role, responsibilities, and requirements…"

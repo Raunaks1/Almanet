@@ -1,3 +1,4 @@
+import type { RichDescription } from '../lib/resume/richDescription';
 /**
  * Structured resume data model for the Editor Mode live split-screen editor.
  *
@@ -7,6 +8,12 @@
  */
 
 export interface PersonalInfo {
+  firstName?: string;
+  lastName?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  photo?: string;
   name: string;
   email: string;
   phone: string;
@@ -22,6 +29,7 @@ export interface LinkDetail {
 }
 
 export interface EntryOptions {
+  richDescription?: RichDescription;
   hidden?: boolean;
   current?: boolean;
   yearsOnly?: boolean;
@@ -79,6 +87,9 @@ export const DEFAULT_RESUME_PAGE = {
 
 export interface ResumePageStyle {
   template?: 'classic' | 'studio';
+  templateId?: string;
+  accent?: string;
+  sectionSpacing?: number;
   leading?: number;
   width: number;
   height: number;
@@ -103,6 +114,7 @@ export interface StructuredResume {
   )[];
   personalInfo: PersonalInfo;
   summary: string;
+  richSummary?: RichDescription;
   education: ResumeEducation[];
   experience: ResumeExperience[];
   projects: ResumeProject[];

@@ -1,6 +1,9 @@
+import { usesOriginalTemplate } from '../../lib/resume/originals';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Minus, Pencil, Plus, Scan } from 'lucide-react';
 import type { PaperLine } from '../../lib/resume/pdfExport';
+import type { PaperEditing } from './BulkyPaperFields';
+import { CompiledResume } from './CompiledResume';
 import { ResumePreview } from './ResumePreview';
 import { ResumeOriginalPreview } from './ResumeOriginalPreview';
 import type { LayoutProps } from './ResumeEditorLayout';
@@ -8,39 +11,44 @@ import type { CardSection, Target } from './workspaceModel';
 import { interactiveLayout, sameTarget } from './workspaceModel';
 import s from './ResumeWorkspace.module.css';
 
-interface Props extends Pick<LayoutProps, 'data' | 'resumeName' | 'filePath' | 'mimeType' | 'previewMode' | 'setPreviewMode'> {
+interface Props extends Pick<LayoutProps, 'createdResume' | 'data' | 'resumeName' | 'filePath' | 'mimeType' | 'previewMode' | 'setPreviewMode'> {
   cards: CardSection[];
   active?: Target;
   hover?: Target;
   edit: (target: Target) => void;
   canvas: boolean;
+  editing: PaperEditing;
 }
 
 function regions(page: PaperLine[], targets: Map<PaperLine, Target>) {
-  const bounds: { target: Target; top: number; bottom: number }[] = [];
+  const bounds: { target: Target; top: number; bottom: number; left: number; width: number }[] = [];
   for (const line of page) {
     const target = targets.get(line);
     if (!target) continue;
+    const left = line.regionX ?? 0;
+    const width = line.regionWidth ?? 0;
     const last = bounds.at(-1);
+    const sameColumn = last?.left === left && last?.width === width;
     const top = line.y - line.size;
     const bottom = line.y + line.size * .32;
-    if (last && sameTarget(last.target, target)) last.bottom = Math.max(last.bottom, bottom);
+    if (last && sameColumn && sameTarget(last.target, target)) last.bottom = Math.max(last.bottom, bottom);
     else {
-      const edge = last ? (last.bottom + top) / 2 : top - 3;
-      if (last) last.bottom = Math.min(last.bottom + 4, edge);
-      bounds.push({ target, top: Math.max(top - 4, edge), bottom });
+      const edge = last && sameColumn ? (last.bottom + top) / 2 : top - 3;
+      if (last && sameColumn) last.bottom = Math.min(last.bottom + 4, edge);
+      bounds.push({ target, top: Math.max(top - 4, edge), bottom, left, width });
     }
   }
   return bounds;
 }
 
-export function WorkspaceDocument({ data, cards, resumeName, filePath, mimeType, previewMode, setPreviewMode, active, hover, edit, canvas }: Props) {
-  const { layout, targets } = useMemo(() => interactiveLayout(data, cards), [data, cards]);
+export function WorkspaceDocument({ createdResume, data, cards, resumeName, filePath, mimeType, previewMode, setPreviewMode, active, hover, edit, canvas, editing }: Props) {
+  // The compiled PDF already supplies its exact page count and edit regions.
+  const preview = useMemo(() => usesOriginalTemplate(data.pageStyle?.templateId)
+    ? null : interactiveLayout(data, cards), [data, cards]);
   const [zoom, setZoom] = useState(100);
   const scroll = useRef<HTMLDivElement>(null);
   const original = previewMode === 'original';
-  const { pages, height } = layout;
-  const pageCount = pages.length === 1 ? '1 page' : pages.length + ' pages';
+  const count = preview?.layout.pages.length;
   // Jump once when the selected entry changes, never during typing or manual scrolling.
   useLayoutEffect(() => {
     if (original) return;
@@ -62,7 +70,7 @@ export function WorkspaceDocument({ data, cards, resumeName, filePath, mimeType,
         {filePath && <button aria-pressed={original} onClick={() => setPreviewMode('original')}>Original</button>}
       </div>
       {!original && <>
-        <small><FileText size={14} />{pageCount}</small>
+        {preview && <small><FileText size={14} />{count === 1 ? '1 page' : count + ' pages'}</small>}
         <div className={s.zoom}>
           <button title="Zoom out" aria-label="Zoom out" disabled={zoom <= 60} onClick={() => setZoom(zoom - 10)}><Minus size={16} /></button>
           <button title="Fit width" aria-label="Fit width" onClick={() => setZoom(100)}>{zoom}%</button>
@@ -74,8 +82,9 @@ export function WorkspaceDocument({ data, cards, resumeName, filePath, mimeType,
     {original ? <ResumeOriginalPreview filePath={filePath} fileName={resumeName} mimeType={mimeType} /> :
       <div ref={scroll} className={s.paperScroll} tabIndex={0} aria-label="Scroll resume pages">
         <div className={s.paper} style={{ width: zoom + '%', maxWidth: 8.5 * zoom }}>
-          <ResumePreview data={data} layout={layout} overlay={page =>
-            regions(page, targets).map(({ target, top, bottom }, i) => {
+          {!preview ? <CompiledResume data={data} draftHints={createdResume} edit={edit} editing={editing} /> : <ResumePreview data={data} layout={preview.layout} overlay={page =>
+            regions(page, preview.targets).map(({ target, top, bottom, left, width }, i) => {
+              const { height, width: paperWidth } = preview.layout;
               const card = cards.find(c => c.key === target.key)!;
               const entry = card.rows.find(r => r.index === target.index);
               const title = target.index === undefined ? card.title + ' heading' :
@@ -84,13 +93,15 @@ export function WorkspaceDocument({ data, cards, resumeName, filePath, mimeType,
               return <button className={s.region} key={i} data-editing={selected ? '' : undefined}
                 data-hover={sameTarget(target, hover) ? '' : undefined}
                 aria-label={'Edit ' + title + ' on document'}
-                style={{ top: (100 * top / height) + '%', height: (100 * (bottom - top) / height) + '%' }}
+                style={{ top: (100 * top / height) + '%', height: (100 * (bottom - top) / height) + '%', left: (100 * left / paperWidth) + '%', width: (100 * width / paperWidth) + '%', right: 'auto' }}
                 onClick={() => edit(target)}>
                 <span><Pencil size={13} /></span>
               </button>;
-            })} />
+            })} />}
         </div>
-        <p className={s.hint}>{pageCount} · Select a section or entry on the page to edit it.</p>
+        <p className={s.hint}>{data.pageStyle?.templateId === 'bulky'
+          ? 'Select a field to type directly. Use the panel icon or F2 to open its form.'
+          : 'Select a section or entry on the page to edit it.'}</p>
       </div>}
   </section>;
 }

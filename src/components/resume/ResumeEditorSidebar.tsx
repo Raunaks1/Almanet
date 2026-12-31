@@ -1,4 +1,6 @@
-import { DateOptions, Description, Lines, LinkFields, RowActions, Technologies } from './EditorFields';
+import { educationParts } from '../../lib/resume/richDescription';
+import { RichDescriptionEditor as Description } from './RichDescriptionEditor';
+import { DateOptions, Lines, LinkFields, RowActions, Technologies } from './EditorFields';
 import { move, toggle as toggleValue } from '../../lib/resume/editorModel';
 import React, { useEffect, useState } from 'react';
 import {
@@ -32,6 +34,21 @@ export type EditorSectionId =
   | 'education'
   | 'skills'
   | 'certifications';
+function EducationDescription({ entry, patch }: { entry: ResumeEducation; patch: (value: Partial<ResumeEducation>) => void }) {
+  const { gradeIndex, grade, description } = educationParts(entry.details);
+  function withGrade(value: string, gradeLine?: string) {
+    const lines = value ? value.split('\n') : [];
+    if (gradeLine) lines.splice(Math.max(0, gradeIndex), 0, gradeLine);
+    return lines.join('\n');
+  }
+  return <>
+    <Field label="Grade"><input className={styles.input} value={grade?.replace(/^[^:：]+[:：]\s*/, '') ?? ''}
+      onChange={e => patch({ details: withGrade(description, e.target.value ? (grade?.split(/[:：]/)[0] ?? 'Grade') + ': ' + e.target.value : '') })} /></Field>
+    <Description label="Description" rich={entry.richDescription} value={description}
+      change={(value, richDescription) => patch({ details: withGrade(value, grade), richDescription })} />
+  </>;
+}
+
 interface ResumeEditorSidebarProps {
   data: StructuredResume;
   onChange: (next: StructuredResume) => void;
@@ -229,7 +246,7 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                   onChange={(e) =>
                     onChange({
                       ...data,
-                      personalInfo: { ...data.personalInfo, name: e.target.value },
+                      personalInfo: { ...data.personalInfo, name: e.target.value, firstName: undefined, lastName: undefined },
                     })
                   }
                   placeholder="e.g. Priya Sharma"
@@ -270,7 +287,7 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                   <BulletInput values={data.personalInfo.extra ?? []}
                     onChange={(extra) => onChange({ ...data, personalInfo: { ...data.personalInfo, extra } })} />
                 </Field>
-              <Description value={data.summary} change={summary => onChange({ ...data, summary })} />
+              <Description value={data.summary} rich={data.richSummary} change={(summary, richSummary) => onChange({ ...data, summary, richSummary })} />
                 <AIChatPanel blocks={[data.summary]}
                     keywords={missingKeywords} description={jobDescription ?? ''}
                     onApply={(_index, value) => onChange({ ...data, summary: value })} />
@@ -333,7 +350,7 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                       <BulletInput values={e.notes ?? []} onChange={(notes) => patchExperience(e.id, { notes })} />
                     </Field>
                   )}
-                  <Description bullets value={e.bullets.join('\n')} change={text => patchExperience(e.id, { bullets: text.split('\n') })} />
+                  <Description bullets rich={e.richDescription} value={e.bullets.join('\n')} change={(text, richDescription) => patchExperience(e.id, { richDescription, bullets: text.split('\n') })} />
                     <AIChatPanel blocks={e.bullets} bullets
                     keywords={missingKeywords} description={jobDescription ?? ''}
                     onApply={(index, value) => patchExperience(e.id, { bullets: e.bullets.map((line, i) => i === index ? value : line) })} />
@@ -403,7 +420,7 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                       <BulletInput values={p.notes ?? []} onChange={(notes) => patchProject(p.id, { notes })} />
                     </Field>
                   )}
-                  <Description bullets value={p.bullets.join('\n')} change={text => patchProject(p.id, { bullets: text.split('\n') })} />
+                  <Description bullets rich={p.richDescription} value={p.bullets.join('\n')} change={(text, richDescription) => patchProject(p.id, { richDescription, bullets: text.split('\n') })} />
                     <AIChatPanel blocks={p.bullets} bullets
                     keywords={missingKeywords} description={jobDescription ?? ''}
                     onApply={(index, value) => patchProject(p.id, { bullets: p.bullets.map((line, i) => i === index ? value : line) })} />
@@ -484,16 +501,7 @@ export const ResumeEditorSidebar: React.FC<ResumeEditorSidebarProps> = ({
                     <input className={styles.input} value={e.location ?? ''}
                       onChange={(ev) => patchEducation(e.id, { location: ev.target.value })} />
                   </Field>
-                  <Field label="Details" hint="GPA, honours, coursework">
-                    <textarea
-                      className={styles.textarea}
-                      value={e.details}
-                      onChange={(ev) => patchEducation(e.id, { details: ev.target.value })}
-                      placeholder="CGPA 8.6/10"
-                      rows={3}
-                      spellCheck={false}
-                    />
-                  </Field>
+                  <EducationDescription entry={e} patch={value => patchEducation(e.id, value)} />
                 </div>
               ))}
               <button

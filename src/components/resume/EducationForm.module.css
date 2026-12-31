@@ -1,0 +1,4 @@
+.stack { display: grid; gap: 12px; }
+.notice { display: flex; align-items: flex-start; gap: 12px; padding: 16px; border-radius: 14px; background: color-mix(in srgb, var(--surface) 92%, #ff9f0a); border: 1px solid var(--edge); }
+.notice svg { margin-top: 2px; }
+.notice p { margin: 4px 0 8px; color: var(--quiet); }

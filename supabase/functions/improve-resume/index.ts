@@ -78,7 +78,7 @@ function parseRequest(raw: unknown): ImproveRequest | { error: string } {
     ),
   ).slice(0, MAX_KEYWORDS);
 
-  if (keywords.length === 0 && !jobDescription) {
+  if (body.mode !== 'description' && keywords.length === 0 && !jobDescription) {
     return { error: 'Add a job description or at least one keyword so the rewrite has context.' };
   }
 

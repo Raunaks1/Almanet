@@ -181,6 +181,15 @@
   background: var(--surface-3);
 }
 
+.sectionLabel {
+  grid-column: 1 / -1;
+  margin: 16px 0 8px;
+  font: var(--type-caption);
+  font-weight: 600;
+  color: var(--text-3);
+  letter-spacing: 0.05em;
+}
+
 .note {
   margin: 0;
   font: var(--type-caption);

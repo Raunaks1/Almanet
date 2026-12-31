@@ -55,7 +55,7 @@ export function cardSections(data: StructuredResume): CardSection[] {
         break;
       case 'projects':
         rows = data.projects.map((e, index) => ({ index, title: e.title || 'Project ' + (index + 1),
-          detail: detail(e.tech, displayDates(e)) || e.links?.[0], hidden: e.hidden }));
+          detail: e.bullets.find(line => line.trim())?.replace(/\*\*|__/g, '') || detail(e.tech, displayDates(e)) || e.links?.[0], hidden: e.hidden }));
         break;
       case 'education':
         rows = data.education.map((e, index) => ({ index, title: e.degree || e.institution || 'Education ' + (index + 1),
@@ -85,7 +85,7 @@ export function cardSections(data: StructuredResume): CardSection[] {
   return cards;
 }
 
-export function addRow(data: StructuredResume, card: CardSection): StructuredResume {
+export function addRow(data: StructuredResume, card: CardSection, skillLabel = ''): StructuredResume {
   const { kind, custom } = card;
   const id = crypto.randomUUID();
   switch (kind) {
@@ -93,7 +93,7 @@ export function addRow(data: StructuredResume, card: CardSection): StructuredRes
     case 'projects': return { ...data, projects: [...data.projects, { id, title: '', dates: '', tech: '', bullets: [] }] };
     case 'education': return { ...data, education: [...data.education, { id, degree: '', institution: '', details: '', dates: '' }] };
     case 'certifications': return { ...data, certifications: [...data.certifications, ''] };
-    case 'skills': return { ...data, skillGroups: [...(data.skillGroups ?? []), { label: '', values: [] }] };
+    case 'skills': return { ...data, skillGroups: [...(data.skillGroups ?? []), { label: skillLabel, values: [] }] };
     case 'extra': return { ...data, customSections: data.customSections?.map((e, i) =>
       i === custom ? { ...e, items: [...e.items, ''] } : e) };
     default: return data;
@@ -173,6 +173,24 @@ function rowTargets(data: StructuredResume, card: CardSection): Target[] {
     for (let n = 0; n < count; n++) targets.push({ key, index });
   }
   return targets;
+}
+
+export type CompiledMarker = Target & { x: number; y: number };
+
+// PDF destinations start at the bottom left. Both cells of a skills row
+// share a baseline, so their lower boundary is the next distinct row.
+export function compiledRegions(entries: CompiledMarker[], height: number, endY = 30) {
+  return entries.map((target, index) => {
+    const sameRow = (other?: CompiledMarker) => target.key === 'skills' && target.index !== undefined &&
+      other?.key === 'skills' && other.index !== undefined && other.y === target.y;
+    const leftCell = sameRow(entries[index + 1]);
+    const rightCell = sameRow(entries[index - 1]);
+    const next = entries[index + (leftCell ? 2 : 1)];
+    const top = Math.max(0, height - target.y - 5);
+    const bottom = next ? height - next.y - 5 : height - endY;
+    return { target, top: 100 * top / height, height: 100 * Math.max(1, bottom - top) / height,
+      left: rightCell ? 50 : 5, width: leftCell || rightCell ? 45 : 90 };
+  });
 }
 
 export function interactiveLayout(data: StructuredResume, cards = cardSections(data)) {

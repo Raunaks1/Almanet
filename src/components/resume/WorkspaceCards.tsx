@@ -3,13 +3,14 @@ import type { ReactNode } from 'react';
 import {
   AlignLeft, ArrowDown, ArrowUp, Award, BriefcaseBusiness, ChevronDown, CircleUserRound,
   Ellipsis, Eye, EyeOff, FileQuestion, FolderOpen, GraduationCap, GripVertical, Layers3,
-  ListPlus, Pencil, Plus, Shapes, Trash2,
+  ListPlus, Mail, MapPin, Pencil, Phone, Plus, Shapes, Trash2, Link2,
 } from 'lucide-react';
 import { Menu } from '../ui/Menu';
 import type { MenuItem } from '../ui/Menu';
 import { move } from '../../lib/resume/editorModel';
-import { sectionOrder } from '../../lib/resume/structuredResumeParser';
+import { resumeLocation, sectionOrder } from '../../lib/resume/structuredResumeParser';
 import type { StructuredResume } from '../../types/resume';
+import { findSkillCategory, skillCategories } from './skillCategories';
 import { itemName, updateCard } from './workspaceModel';
 import type { Action, CardSection, CardRow, Target } from './workspaceModel';
 import s from './ResumeWorkspace.module.css';
@@ -41,7 +42,7 @@ interface Props {
   cards: CardSection[];
   change: (next: StructuredResume) => void;
   edit: (target: Target) => void;
-  add: (card: CardSection) => void;
+  add: (card: CardSection, skillLabel?: string) => void;
   addSection: () => void;
   hover: (target?: Target) => void;
   collapsed: Set<string>;
@@ -50,6 +51,7 @@ interface Props {
   reRead: () => void;
 }
 
+const skillDragType = 'application/x-almanet-skill-group';
 const dragType = 'application/x-almanet-section';
 export function WorkspaceCards({ data, cards, change, edit, add, addSection, hover, collapsed, toggle, warnings, reRead }: Props) {
   const [over, setOver] = useState('');
@@ -126,12 +128,32 @@ export function WorkspaceCards({ data, cards, change, edit, add, addSection, hov
           </div>
           {open && <div className={s.cardBody} data-muted={hidden || undefined}>
             {contact && <button className={s.identity} onMouseEnter={() => hover({ key, index: 0 })} onClick={editFirst}>
-              <span className={s.avatar} aria-hidden="true">{data.personalInfo.name.trim().split(/\s+/).slice(0, 2).map(n => n[0]).join('') || <CircleUserRound size={22} />}</span>
-              <span className={s.rowText}><strong className={s.clip}>{first.title}</strong><small className={s.clip}>{first.detail}</small></span>
+              <span className={s.avatar} aria-hidden="true">{data.personalInfo.photo ? <img src={data.personalInfo.photo} alt="" width="46" height="46" style={{ borderRadius: '50%', objectFit: 'cover' }} /> : data.personalInfo.name.trim().split(/\s+/).slice(0, 2).map(n => n[0]).join('') || <CircleUserRound size={22} />}</span>
+              <span className={s.rowText}>
+                <strong className={s.clip}>{first.title}</strong>
+                {data.personalInfo.headline && <small>{data.personalInfo.headline}</small>}
+                {data.personalInfo.email && <small><Mail size={14} /> {data.personalInfo.email}</small>}
+                {data.personalInfo.phone && <small><Phone size={14} /> {data.personalInfo.phone}</small>}
+                {resumeLocation(data.personalInfo) && <small><MapPin size={14} /> {resumeLocation(data.personalInfo)}</small>}
+                {data.personalInfo.links.map((url, i) => url && <small key={i}><Link2 size={14} /> {data.personalInfo.linkDetails?.[i]?.label || url}</small>)}
+              </span>
             </button>}
             {kind === 'summary' && <button className={s.excerpt} onMouseEnter={() => hover({ key, index: 0 })} onClick={editFirst}>{first.title}</button>}
             {!single && rows.map(row => <div key={row.index} className={s.item} data-muted={row.hidden || undefined}
+              onDragOver={event => {
+                if (kind === 'skills' && row.index >= 0 && event.dataTransfer.types.includes(skillDragType)) event.preventDefault();
+              }}
+              onDrop={event => {
+                if (kind !== 'skills' || row.index < 0 || !event.dataTransfer.types.includes(skillDragType)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const from = Number(event.dataTransfer.getData(skillDragType));
+                if (Number.isInteger(from) && from !== row.index) change({ ...data, skillGroups: move(data.skillGroups ?? [], from, row.index) });
+              }}
               onMouseEnter={() => hover({ key, index: row.index })} onMouseLeave={() => hover()}>
+              {kind === 'skills' && row.index >= 0 && <span className={s.grip} draggable aria-hidden="true"
+                title="Drag to reorder category" onDragStart={event => event.dataTransfer.setData(skillDragType, String(row.index))}>
+                <GripVertical size={16} /></span>}
               <button className={s.itemText} onClick={() => edit({ key, index: row.index })}>
                 <span className={s.rowText}>
                   <strong className={s.clip}>{row.title}</strong>
@@ -141,6 +163,16 @@ export function WorkspaceCards({ data, cards, change, edit, add, addSection, hov
               </button>
               {row.index >= 0 && <ActionMenu label={row.title + ' options'} items={options(card, row)} />}
             </div>)}
+            {kind === 'skills' && <>
+              {!data.skills.some(skill => skill.trim()) && !data.skillGroups?.some(group => !group.hidden && group.values.some(skill => skill.trim())) &&
+                <p className={s.hint}>Add skills to include them on your resume.</p>}
+              {skillCategories.filter(category => !data.skillGroups?.some(group => findSkillCategory(group.label) === category)).map(category =>
+                <div key={category.name} className={s.item}>
+                  <button type="button" className={s.itemText} onClick={() => add(card, category.name)} aria-label={'Add skills to ' + category.name}>
+                    <span className={s.rowText}><strong>{category.name}</strong><small>Add skills</small></span><Plus size={16} />
+                  </button>
+                </div>)}
+            </>}
             {!single && kind !== 'unclassified' && <button className={s.link} onClick={() => add(card)}>
               <Plus size={16} />Add {itemName[kind]}</button>}
           </div>}

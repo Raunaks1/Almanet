@@ -1,3 +1,6 @@
+import { usesGuidedLayout } from './originals';
+import { currentLines, educationParts } from './richDescription';
+import type { DescriptionLine } from './richDescription';
 import { paragraph, visibleResume } from './editorModel';
 import { emptyStructuredResume } from '../../types/resume';
 import type { ResumeExperience, ResumeEducation, ResumeProject, ResumeSectionKind, StructuredResume } from '../../types/resume';
@@ -299,6 +302,8 @@ export function formatResumeBullet(text: string): string {
 }
 
 interface SectionBlock {
+  richRows?: Record<number, DescriptionLine>;
+  id?: string;
   kind?: ResumeSectionKind | 'extra';
   title: string;
   lines: string[];
@@ -307,9 +312,12 @@ interface SectionBlock {
 
 export function sectionOrder(data: StructuredResume) {
   const order = [...(data.sectionOrder ?? [])];
-  for (const [kind, names] of Object.entries(HEADINGS)) {
+  const defaults: [ResumeSectionKind, string][] = usesGuidedLayout(data.pageStyle?.templateId)
+    ? [['summary', 'Professional Summary'], ['experience', 'Work Experience'], ['education', 'Education'], ['projects', 'Projects'], ['skills', 'Skills'], ['certifications', 'Certifications']]
+    : Object.entries(HEADINGS).map(([kind, names]) => [kind as ResumeSectionKind, names[0]]);
+  for (const [kind, title] of defaults) {
     if (!order.some((section) => section.kind === kind)) {
-      order.push({ kind: kind as ResumeSectionKind, title: names[0] });
+      order.push({ kind, title });
     }
   }
   for (const section of data.customSections ?? []) {
@@ -320,6 +328,15 @@ export function sectionOrder(data: StructuredResume) {
   return order;
 }
 
+export function educationBody(entry: ResumeEducation): (string | DescriptionLine)[] {
+  const parts = educationParts(entry.details);
+  const rich = currentLines(entry.richDescription, parts.description);
+  if (!rich) return [entry.details];
+  const body: (string | DescriptionLine)[] = [...rich];
+  if (parts.grade) body.splice(parts.gradeIndex, 0, parts.grade);
+  return body;
+}
+
 export function resumeSectionBlocks(source: StructuredResume): SectionBlock[] {
   const data = visibleResume(source);
   const order = sectionOrder(data);
@@ -327,40 +344,48 @@ export function resumeSectionBlocks(source: StructuredResume): SectionBlock[] {
   return order.flatMap((section): SectionBlock[] => {
     let lines: string[];
     let title = section.title;
+    const richRows: Record<number, DescriptionLine> = {};
+    function append(result: string[], item: string | DescriptionLine) {
+      if (typeof item === 'string') { if (item) result.push(...item.split('\n')); return; }
+      richRows[result.length] = item;
+      result.push([item.prefix, item.runs.map(run => run.text).join('')].filter(Boolean).join(' '));
+    }
     const entryHeaders: NonNullable<SectionBlock['entryHeaders']> = [];
-    const entryLines = (entries: { title: string; dates: string; body: string[] }[]) =>
+    const entryLines = (entries: { title: string; dates: string; body: (string | DescriptionLine)[] }[]) =>
       entries.reduce<string[]>((result, entry) => {
-        if (![entry.title, entry.dates, ...entry.body].some(line => line.trim())) return result;
+        if (![entry.title, entry.dates, ...entry.body].some(line => typeof line === 'string' ? line.trim() : line.runs.length)) return result;
         if (result.length) result.push('');
         if (entry.title) entryHeaders.push({
           index: result.length,
           dateIndex: entry.dates ? result.length + 1 : undefined,
         });
-        result.push(...[entry.title, entry.dates, ...entry.body].flatMap((line) =>
-          line ? line.split('\n') : [],
-        ));
+        for (const item of [entry.title, entry.dates, ...entry.body]) append(result, item);
         return result;
       }, []);
     switch (section.kind) {
-      case 'summary': lines = data.summary.split('\n'); break;
+      case 'summary': {
+        lines = [];
+        for (const item of currentLines(data.richSummary, data.summary) ?? [data.summary]) append(lines, item);
+        break;
+      }
       case 'experience':
         lines = entryLines(data.experience.map((entry) => ({
           title: entry.title, dates: entry.dates,
           body: [[entry.company, entry.location].filter(Boolean).join(' | '), ...(entry.notes ?? []),
-            ...withBullets(entry.bullets), entry.tech?.trim() ? 'Technologies / Skills Used: ' + entry.tech : ''],
+            ...(currentLines(entry.richDescription, entry.bullets.join('\n')) ?? withBullets(entry.bullets)), entry.tech?.trim() ? 'Technologies / Skills Used: ' + entry.tech : ''],
         })));
         break;
       case 'education':
         lines = entryLines(data.education.map((entry) => ({
           title: [entry.institution, entry.location].filter(Boolean).join(' | '), dates: entry.dates,
-          body: [entry.degree, entry.details],
+          body: [entry.degree, ...educationBody(entry)],
         })));
         break;
       case 'projects':
         lines = entryLines(data.projects.map((entry) => ({
           title: [entry.title, ...(entry.links ?? []).filter(url => url.trim()).map((url) => '<' + url + '>')].filter(Boolean).join(' '),
           dates: entry.dates,
-          body: [...(entry.notes ?? []), ...withBullets(entry.bullets), entry.tech?.trim() ? 'Technologies / Tools Used: ' + entry.tech : ''],
+          body: [...(entry.notes ?? []), ...(currentLines(entry.richDescription, entry.bullets.join('\n')) ?? withBullets(entry.bullets)), entry.tech?.trim() ? 'Technologies / Tools Used: ' + entry.tech : ''],
         })));
         break;
       case 'skills':
@@ -378,7 +403,7 @@ export function resumeSectionBlocks(source: StructuredResume): SectionBlock[] {
         break;
       }
     }
-    return lines.some((line) => line.trim()) ? [{ title, lines, entryHeaders, kind: section.kind }] : [];
+    return lines.some((line) => line.trim()) ? [{ title, lines, entryHeaders, richRows, kind: section.kind, ...(section.kind === 'extra' && { id: section.id }) }] : [];
   }).concat(data.unclassified.some((line) => line.trim())
     ? [{ title: 'Unclassified', lines: data.unclassified }]
     : []);
@@ -390,8 +415,12 @@ export function resumeDisplayRows(section: SectionBlock) {
   return section.lines.flatMap((text, index) => {
     if (dates.has(index)) return [];
     const header = headers.get(index);
-    return [{ text, bold: Boolean(header), right: header?.dateIndex === undefined ? '' : section.lines[header.dateIndex] }];
+    return [{ text, rich: section.richRows?.[index], bold: Boolean(header), right: header?.dateIndex === undefined ? '' : section.lines[header.dateIndex] }];
   });
+}
+
+export function resumeLocation(info: StructuredResume['personalInfo']): string {
+  return [info.city, info.state, info.country].map(value => value?.trim()).filter(Boolean).join(', ');
 }
 
 export function resumeContactLines(data: StructuredResume): string[] {
@@ -399,7 +428,7 @@ export function resumeContactLines(data: StructuredResume): string[] {
   return [email, phone, ...links.map((url, i) => {
     const label = data.personalInfo.linkDetails?.[i]?.label.trim();
     return url.trim() && label ? label + ' <' + url + '>' : url;
-  }), ...(extra ?? [])].filter(item => item.trim());
+  }), resumeLocation(data.personalInfo), ...(extra ?? [])].filter(item => item.trim());
 }
 
 export function serializeStructuredResume(data: StructuredResume): string {

@@ -1,11 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { EditorJob, ResumePageStyle, ResumeSectionKind, StructuredResume } from '../../types/resume';
-import { DEFAULT_RESUME_PAGE } from '../../types/resume';
-import { fitResume } from '../../lib/resume/pdfExport';
-import { sectionOrder } from '../../lib/resume/structuredResumeParser';
-import { move, toggle, validLink } from '../../lib/resume/editorModel';
+import type { EditorJob, ResumeSectionKind, StructuredResume } from '../../types/resume';
+import { toggle, validLink } from '../../lib/resume/editorModel';
 import { jobResult, readiness } from '../../lib/resume/editorAnalysis';
-import { RowActions } from './EditorFields';
+import { TemplatePanel } from './TemplatePanel';
 import s from './ResumeEditorLayout.module.css';
 
 interface Props {
@@ -14,56 +11,8 @@ interface Props {
 }
 type Jump = (section: ResumeSectionKind, field?: string) => void;
 
-export function Customise({ data, change, pages }: Props & { pages: number }) {
-  const [notice, setNotice] = useState('');
-  const style: ResumePageStyle = data.pageStyle ?? DEFAULT_RESUME_PAGE;
-  const patch = (values: Partial<ResumePageStyle>) => {
-    setNotice('');
-    change({ ...data, pageStyle: { ...style, ...values } });
-  };
-  const order = sectionOrder(data);
-  return <div className={s.stack}>
-    <section>
-      <h2>Page design</h2>
-      <div className={s.row}>
-        <button aria-pressed={style.template !== 'studio'} onClick={() => patch({ template: 'classic' })}>Classic · Centred</button>
-        <button aria-pressed={style.template === 'studio'} onClick={() => patch({ template: 'studio' })}>Studio · Blue</button>
-      </div>
-      <label>Typeface<select value={style.family} onChange={e => patch({ family: e.target.value as ResumePageStyle['family'] })}>
-        <option value="sans-serif">Helvetica</option><option value="serif">Times</option>
-      </select></label>
-      <label>Paper<select value={style.width === 612 && style.height === 792 ? 'letter' : style.width === 595.28 ? 'a4' : 'source'}
-        onChange={e => patch(e.target.value === 'a4' ? { width: 595.28, height: 841.89 } : { width: 612, height: 792 })}>
-        <option value="source" disabled>Imported dimensions</option><option value="a4">A4</option><option value="letter">US Letter</option>
-      </select></label>
-      <label>Text size · {style.bodySize} pt<input type="range" min="10" max="14" step=".5" value={style.bodySize} onChange={e => patch({ bodySize: +e.target.value })} /></label>
-      <label>Line spacing · {style.leading ?? 1.34}<input type="range" min="1.2" max="1.7" step=".01" value={style.leading ?? 1.34} onChange={e => patch({ leading: +e.target.value })} /></label>
-      <label>Margins · {style.margin} pt<input type="range" min="28" max="72" value={style.margin} onChange={e => patch({ margin: +e.target.value })} /></label>
-      <button disabled={pages === 1} onClick={() => {
-        const next = fitResume(data);
-        if (next) change(next);
-        setNotice(next ? 'Fitted by adjusting spacing, margins and type.' : 'Needs multiple pages at 10 pt. No changes made.');
-      }}>Fit to one page</button>
-      <small role="status">{notice || 'Fit keeps every visible entry and uses at least 10 pt.'}</small>
-    </section>
-    <section><h2>Section order</h2>
-      <p>Contact information stays at the top. Empty sections are omitted.</p>
-      {order.map((item, i) => {
-        const { kind } = item;
-        const custom = item.kind === 'extra' ? data.customSections?.find(entry => entry.id === item.id) : undefined;
-        const name = custom?.title || item.title || 'Custom section';
-        return <div key={kind === 'extra' ? custom?.id : kind} className={s.row}>
-          <strong>{name}</strong>
-          <RowActions name={name} index={i} count={order.length}
-            hidden={kind === 'extra' ? !!custom?.hidden : !!data.hiddenSections?.includes(kind)}
-            reorder={n => change({ ...data, sectionOrder: move(order, i, n) })}
-            hide={() => change(kind === 'extra'
-              ? { ...data, customSections: data.customSections?.map(entry => entry === custom ? { ...entry, hidden: !entry.hidden } : entry) }
-              : { ...data, hiddenSections: toggle(data.hiddenSections, kind) })} />
-        </div>;
-      })}
-    </section>
-  </div>;
+export function Customise({ data, change }: Props & { pages: number }) {
+  return <TemplatePanel data={data} change={change} />;
 }
 
 export function ReadinessPanel({ data, change, report, jump }: Props & { report: ReturnType<typeof readiness>; jump: Jump }) {

@@ -117,3 +117,7 @@ Update this checklist as each prompt completes.
 - [x] Forums mobile (360–430px + tablets: chip row, FAB, bottom-sheet modals, empty/overflow fixes)
 - [x] AdminDashboard
 - [x] Final polish and audit
+- [x] Resume editor previews, gallery samples and PDF layouts for Jake's Resume and IIT Madras Compact
+- [x] Job card links to original openings from labeled Apply lines in job descriptions
+- [x] Job opening URL field in Post a job and Edit job with automatic Apply link formatting
+- [x] Bulky Content résumé layout, inline and side-panel editing, gallery sample and PDF export

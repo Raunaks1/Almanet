@@ -1,0 +1,23 @@
+\definecolor{prompt}{rgb}{0.412,0.447,0.518}
+\newcommand{\hintBracket}[1]{\raisebox{.12em}{\scalebox{1}[.82]{#1}}}
+% Match the narrow, slightly heavier guide text without changing entered text.
+\newcommand{\hintFont}{}
+\newcommand{\hintWidth}{\ifdim1em>10.5pt .85\else .9\fi}
+\newcommand{\hintWeight}{\ifdim1em>10.5pt .23\else .06\fi}
+\newcommand{\draftHint}[1]{%
+  \textcolor{prompt}{\scalebox{\hintWidth}[1.06]{%
+    \pdfliteral direct{q 1 J 1 j \hintWeight\space w 2 Tr}%
+    \hintFont\hintBracket{[}#1\hintBracket{]}%
+    \pdfliteral direct{Q}%
+  }}%
+}
+% Keep the two sides on a common baseline. Long names and locations can wrap.
+\newcommand{\entryRow}[2]{%
+  \noindent\begingroup
+  \setbox0=\hbox{#2}%
+  \dimen0=\wd0
+  \ifdim\dimen0>.4\linewidth \dimen0=.4\linewidth\fi
+  \parbox[t]{\dimexpr\linewidth-\dimen0-6pt\relax}{\raggedright #1\strut}%
+  \hfill\parbox[t]{\dimen0}{\raggedleft #2\strut}%
+  \par\endgroup
+}
