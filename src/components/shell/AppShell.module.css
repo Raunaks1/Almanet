@@ -33,11 +33,18 @@
   display: none;
 }
 
+.brandRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 16px;
+}
+
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 2px 8px 20px;
+  padding: 0;
   text-decoration: none;
   color: var(--text);
 }
@@ -143,6 +150,64 @@
   margin: 8px 4px;
 }
 
+/* Collapsed rail: icon-only items in ≥44px touch targets, labels hidden. */
+.collapseToggle {
+  display: none;
+}
+
+.sidebarCollapsed .brandRow {
+  justify-content: center;
+  padding: 4px 0 16px;
+}
+
+.sidebarCollapsed .brandName {
+  display: none;
+}
+
+.sidebarCollapsed .nav {
+  padding: 2px 0;
+  margin: 0;
+  align-items: center;
+}
+
+.sidebarCollapsed .navItem {
+  gap: 0;
+  justify-content: center;
+  padding: 0;
+  width: 44px;
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.sidebarCollapsed .navItem .navLabel,
+.sidebarCollapsed .navItem .navLock {
+  display: none;
+}
+
+.sidebarCollapsed .navItem .navBadge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+.sidebarCollapsed .navItem .pill {
+  inset: 0;
+}
+
+.sidebarCollapsed .navItem:focus-visible {
+  outline: 3px solid var(--ring-color);
+  outline-offset: 2px;
+}
+
+.sidebarCollapsed .navDivider {
+  width: 28px;
+  margin: 8px auto;
+}
+
 /* Active pill glides between items via layoutId. */
 .pill {
   position: absolute;
@@ -226,6 +291,29 @@
 
 .userChevronOpen {
   transform: rotate(180deg);
+}
+
+/* Collapsed rail: avatar-only account entry, menu breaks out of the rail. */
+.userCardCollapsed {
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 6px;
+  text-align: center;
+}
+
+.userCardCollapsed .userMeta,
+.userCardCollapsed .userChevron {
+  display: none;
+}
+
+.userAreaCollapsed .menu {
+  left: calc(100% + 14px);
+  right: auto;
+  bottom: 0;
+  width: 260px;
+  max-width: calc(100vw - 104px);
+  transform-origin: bottom left;
 }
 
 .menu {
@@ -558,11 +646,73 @@
     -webkit-backdrop-filter: var(--glass-blur);
     backdrop-filter: var(--glass-blur);
     box-shadow: var(--glass-shadow);
+    transition:
+      width var(--dur-normal, 220ms) var(--ease-reveal),
+      padding var(--dur-normal, 220ms) var(--ease-reveal);
+  }
+
+  .sidebarCollapsed {
+    width: 76px;
+    padding: 20px 10px 14px;
+  }
+
+  .collapseToggle {
+    position: absolute;
+    top: 50%;
+    right: -14px;
+    transform: translateY(-50%);
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    color: var(--text-2);
+    box-shadow: var(--shadow-2);
+    cursor: pointer;
+    transition:
+      color var(--dur-fast, 150ms) ease,
+      border-color var(--dur-fast, 150ms) ease,
+      background-color var(--dur-fast, 150ms) ease,
+      transform var(--dur-fast, 150ms) ease;
+  }
+
+  /* Expand clickable hit area to 44×44 without enlarging the visible pill. */
+  .collapseToggle::before {
+    content: '';
+    position: absolute;
+    inset: -8px;
+    border-radius: var(--radius-pill);
+  }
+
+  .collapseToggle:focus-visible {
+    outline: 3px solid var(--ring-color);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .collapseToggle:hover {
+      color: var(--text);
+      border-color: var(--accent);
+      background: var(--surface-2);
+    }
+  }
+
+  .collapseToggle:active {
+    transform: translateY(-50%) scale(0.95);
   }
 
   .main {
     margin-left: 292px;
     padding: 28px clamp(20px, 2.5vw, 40px) 64px;
+    transition: margin-left var(--dur-normal, 220ms) var(--ease-reveal);
+  }
+
+  .shellCollapsed .main {
+    margin-left: 108px;
   }
 
   .topBar,
@@ -578,7 +728,10 @@
   .topBar,
   .topTitle,
   .userChevron,
-  .tab {
+  .tab,
+  .sidebar,
+  .collapseToggle,
+  .main {
     transition: none;
   }
 }

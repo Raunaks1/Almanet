@@ -83,7 +83,10 @@ export const ThemeChooser: React.FC<{ className?: string }> = ({ className }) =>
  * Sidebar footer account card. Opens a popover with Profile, Appearance
  * and Sign out; closes on outside press or Escape.
  */
-export const UserMenu: React.FC<{ profile: ShellUser }> = ({ profile }) => {
+export const UserMenu: React.FC<{ profile: ShellUser; collapsed?: boolean }> = ({
+  profile,
+  collapsed = false,
+}) => {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -117,13 +120,15 @@ export const UserMenu: React.FC<{ profile: ShellUser }> = ({ profile }) => {
   };
 
   return (
-    <div className={styles.userArea} ref={wrapRef}>
+    <div className={cx(styles.userArea, collapsed && styles.userAreaCollapsed)} ref={wrapRef}>
       <button
         ref={triggerRef}
         type="button"
-        className={styles.userCard}
+        className={cx(styles.userCard, collapsed && styles.userCardCollapsed)}
         aria-expanded={open}
         aria-haspopup="true"
+        aria-label={collapsed ? profile.name : undefined}
+        title={collapsed ? profile.name : undefined}
         onClick={() => setOpen((value) => !value)}
       >
         <Avatar name={profile.name} src={profile.avatarUrl} size="sm" />

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import {
+  ChevronLeft,
   ChevronRight,
   Ellipsis,
   Lock,
@@ -51,13 +52,25 @@ interface SidebarItemProps {
   reduced: boolean;
 }
 
-const SidebarItem: React.FC<SidebarItemProps> = ({ item, active, locked, unread = 0, reduced }) => {
+const SidebarItem: React.FC<SidebarItemProps> = ({
+  item,
+  active,
+  locked,
+  unread = 0,
+  reduced,
+}) => {
   const Icon = item.icon;
   return (
     <Link
       to={item.to}
+      aria-label={item.label}
+      title={item.label}
       aria-current={active ? 'page' : undefined}
-      className={cx(styles.navItem, active && styles.navItemActive, locked && styles.navItemLocked)}
+      className={cx(
+        styles.navItem,
+        active && styles.navItemActive,
+        locked && styles.navItemLocked,
+      )}
     >
       {active && (
         <motion.span
@@ -87,13 +100,36 @@ const SidebarItem: React.FC<SidebarItemProps> = ({ item, active, locked, unread 
  * Visual shell frame — sidebar on desktop, top bar + tab bar on mobile.
  * Takes the account as a prop so it can be rendered with any auth source.
  */
+const SIDEBAR_STORAGE_KEY = 'almanet-sidebar-collapsed';
+
+function readInitialCollapsed(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export const AppShellFrame: React.FC<AppShellFrameProps> = ({ profile, unreadChats = 0 }) => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const reduced = useReducedMotion() ?? false;
   const [moreOpen, setMoreOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(readInitialCollapsed);
   const mainRef = useRef<HTMLElement>(null);
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors (private mode / quota).
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 40);
@@ -120,29 +156,46 @@ export const AppShellFrame: React.FC<AppShellFrameProps> = ({ profile, unreadCha
   };
 
   return (
-    <div className={styles.shell}>
+    <div className={cx(styles.shell, collapsed && styles.shellCollapsed)}>
       <a href="#shell-main" className={styles.skipLink} onClick={skipToMain}>
         Skip to content
       </a>
 
       {/* ── Desktop sidebar ─────────────────────────────────────── */}
-      <aside className={styles.sidebar} aria-label="Sidebar">
-        <Link to="/dashboard" className={styles.brand}>
-          <span className={styles.brandMark} aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M12 3 2.5 8.2 12 13.4l7.4-4V15a1 1 0 0 0 2 0V8.2L12 3Z"
-                fill="currentColor"
-              />
-              <path
-                d="M6 11.6v4.2c0 1.7 2.7 3.2 6 3.2s6-1.5 6-3.2v-4.2l-6 3.3-6-3.3Z"
-                fill="currentColor"
-                opacity="0.55"
-              />
-            </svg>
-          </span>
-          <span className={styles.brandName}>Almanet</span>
-        </Link>
+      <aside className={cx(styles.sidebar, collapsed && styles.sidebarCollapsed)} aria-label="Sidebar">
+        <button
+          type="button"
+          className={styles.collapseToggle}
+          onClick={toggleCollapsed}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          {collapsed ? (
+            <ChevronRight size={15} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <ChevronLeft size={15} strokeWidth={1.75} aria-hidden="true" />
+          )}
+        </button>
+
+        <div className={styles.brandRow}>
+          <Link to="/dashboard" className={styles.brand} aria-label="Almanet" title="Almanet">
+            <span className={styles.brandMark} aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M12 3 2.5 8.2 12 13.4l7.4-4V15a1 1 0 0 0 2 0V8.2L12 3Z"
+                  fill="currentColor"
+                />
+                <path
+                  d="M6 11.6v4.2c0 1.7 2.7 3.2 6 3.2s6-1.5 6-3.2v-4.2l-6 3.3-6-3.3Z"
+                  fill="currentColor"
+                  opacity="0.55"
+                />
+              </svg>
+            </span>
+            <span className={styles.brandName}>Almanet</span>
+          </Link>
+        </div>
 
         <nav className={styles.nav} aria-label="Primary">
           {NAV_ITEMS.map((item) => (
@@ -168,7 +221,8 @@ export const AppShellFrame: React.FC<AppShellFrameProps> = ({ profile, unreadCha
           )}
         </nav>
 
-        <UserMenu profile={profile} />
+        <UserMenu profile={profile} collapsed={collapsed} />
+
       </aside>
 
       {/* ── Mobile top bar ──────────────────────────────────────── */}
