@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { runInNewContext } from 'node:vm';
 import { expect, it } from 'vitest';
 import { createElement } from 'react';
@@ -37,7 +38,7 @@ function compileOffline(source: string): Promise<Uint8Array> {
       fetch: async (url: string) => new Response(readFileSync(resolve(root, '.' + new URL(url).pathname)), {
         headers: { 'Content-Type': 'application/wasm' },
       }),
-      WebAssembly, TextDecoder, TextEncoder, performance, setTimeout, clearTimeout,
+      atob, WebAssembly, TextDecoder, TextEncoder, performance, setTimeout, clearTimeout,
       location: { href: 'https://almanet.test/swiftlatexpdftex.js' },
       importScripts() {},
       XMLHttpRequest: class {
@@ -60,6 +61,7 @@ function compileOffline(source: string): Promise<Uint8Array> {
           queueMicrotask(() => {
             try {
               for (const data of [
+                { cmd: 'loadpackages', files: JSON.parse(gunzipSync(readFileSync(resolve(root, 'packages.json.gz'))).toString()) },
                 { cmd: 'settexliveurl', url: 'https://almanet.test/' },
                 { cmd: 'writefile', url: 'main.tex', src: source },
                 { cmd: 'compilelatex' },

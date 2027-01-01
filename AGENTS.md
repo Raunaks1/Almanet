@@ -125,3 +125,4 @@ Update this checklist as each prompt completes.
 - [x] Medium Content résumé layout, inline and side-panel editing, gallery sample and PDF export
 - [x] Limit the résumé gallery to Jake's Resume, IIT Madras Compact, Low, Medium and Bulky while preserving saved layouts
 - [x] Show a template sample during initial preview and reuse the résumé compiler between edits
+- [x] Show current résumé data while loading the exact template and batch compiler package downloads

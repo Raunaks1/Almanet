@@ -3,6 +3,21 @@ import { jakesLatex } from './jakesLatex';
 import type { StructuredResume } from '../../types/resume';
 
 // Keep one initialized worker so edits can reuse its downloaded TeX files.
+let packageLoad: Promise<[string, string][] | undefined> | undefined;
+export function preloadTemplatePackages() {
+  const root = new URL(import.meta.env.BASE_URL + 'resume-tex/', location.origin);
+  packageLoad ??= (async () => {
+    const response = await fetch(new URL('packages.json.gz', root));
+    if (!response.ok || !response.body) throw new Error('Package download failed');
+    const decoded = response.body.pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(decoded).json() as [string, string][];
+  })().catch(() => {
+    packageLoad = undefined;
+    return undefined; // The worker can still fetch individual package files.
+  });
+  return packageLoad;
+}
+
 let idleWorker: Worker | undefined;
 let idleTimer: number | undefined;
 let cached: { source: string; result: Promise<Blob> } | undefined;
@@ -15,6 +30,7 @@ export function compileTemplate(data: StructuredResume, draftHints = false, inte
     idleWorker = undefined;
     clearTimeout(idleTimer);
     const worker = warm ?? new Worker(new URL('swiftlatexpdftex.js', root));
+    const packages = warm ? undefined : preloadTemplatePackages();
     const timeout = window.setTimeout(() => fail(), 60000);
     function close() {
       clearTimeout(timeout);
@@ -29,8 +45,10 @@ export function compileTemplate(data: StructuredResume, draftHints = false, inte
       worker.postMessage({ cmd: 'compilelatex' });
     }
     worker.onerror = fail;
-    worker.onmessage = ({ data: message }) => {
+    worker.onmessage = async ({ data: message }) => {
       if (!message.cmd && message.result === 'ok') {
+        const files = await packages;
+        if (files) worker.postMessage({ cmd: 'loadpackages', files });
         worker.postMessage({ cmd: 'settexliveurl', url: root.href });
         render();
       } else if (message.cmd === 'compile') {

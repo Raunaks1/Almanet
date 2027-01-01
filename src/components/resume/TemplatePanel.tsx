@@ -16,6 +16,9 @@ const sampleBase = import.meta.env.BASE_URL + 'resume-tex/';
 const categories = ['All', 'ATS-friendly', 'College', 'Technical', 'Low content', 'Medium content', 'High content'] as const;
 
 function TemplateGallery({ selected, select, close }: { selected?: string; select: (template: ResumeTemplate) => void; close: () => void }) {
+  useEffect(() => {
+    void import('../../lib/resume/templateCompiler').then(module => module.preloadTemplatePackages()).catch(() => {});
+  }, []);
   const [category, setCategory] = useState<string>('All');
   const [search, setSearch] = useState('');
   const [detail, setDetail] = useState<ResumeTemplate>();

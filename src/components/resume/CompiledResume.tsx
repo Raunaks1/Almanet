@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StructuredResume } from '../../types/resume';
-import { supportsPaperFields, usesOriginalTemplate } from '../../lib/resume/originals';
+import { supportsPaperFields } from '../../lib/resume/originals';
 import { pageSettings } from '../../lib/resume/templates';
 import { compileTemplate } from '../../lib/resume/templateCompiler';
 import { compiledRegions } from './workspaceModel';
 import type { CompiledMarker, Target } from './workspaceModel';
+import { ResumePreview } from './ResumePreview';
 import { PaperFields } from './PaperFields';
 import type { PaperEditing } from './PaperFields';
 import { paperRegions } from './paperRegions';
@@ -17,8 +18,6 @@ export function CompiledResume({ data, draftHints = false, edit, editing }: { ed
 
 function TemplatePreview({ data, draftHints, edit, editing }: Parameters<typeof CompiledResume>[0]) {
   const [rendered, setRendered] = useState(false);
-  const templateId = data.pageStyle?.templateId;
-  const showSample = !rendered && usesOriginalTemplate(templateId);
   const interactive = !!edit;
   const inline = supportsPaperFields(data.pageStyle?.templateId) && !!editing;
   const [regions, setRegions] = useState<FieldRegion[]>([]);
@@ -119,10 +118,10 @@ function TemplatePreview({ data, draftHints, edit, editing }: Parameters<typeof 
     return () => { current = false; clearTimeout(timer); };
   }, [inline, data, draftHints, interactive, retry, renderWidth]);
   return <>
-    <small role="status">{showSample ? `Template sample · ${status}` : status}</small>
+    <small role="status">{status}</small>
     {status === 'Preview unavailable' && <button onClick={() => setRetry(retry + 1)}>Retry preview</button>}
     <div className={inline ? s.livePaper : undefined}>
-      {showSample && <img src={import.meta.env.BASE_URL + 'resume-tex/' + templateId + '.png'} width="100%" alt="Selected résumé template sample" />}
+      {!rendered && <ResumePreview data={data} />}
       <div ref={host} />
       {inline && editing && edit && <PaperFields data={data} regions={regions} editing={editing} openForm={edit} />}
     </div>
