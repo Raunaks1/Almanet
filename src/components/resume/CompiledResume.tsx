@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StructuredResume } from '../../types/resume';
-import { supportsPaperFields } from '../../lib/resume/originals';
+import { supportsPaperFields, usesOriginalTemplate } from '../../lib/resume/originals';
 import { pageSettings } from '../../lib/resume/templates';
 import { compileTemplate } from '../../lib/resume/templateCompiler';
 import { compiledRegions } from './workspaceModel';
@@ -12,9 +12,17 @@ import type { FieldPoint, FieldRegion } from './paperRegions';
 import s from './ResumeWorkspace.module.css';
 
 export function CompiledResume({ data, draftHints = false, edit, editing }: { editing?: PaperEditing; data: StructuredResume; draftHints?: boolean; edit?: (target: Target) => void }) {
+  return <TemplatePreview key={data.pageStyle?.templateId} data={data} draftHints={draftHints} edit={edit} editing={editing} />;
+}
+
+function TemplatePreview({ data, draftHints, edit, editing }: Parameters<typeof CompiledResume>[0]) {
+  const [rendered, setRendered] = useState(false);
+  const templateId = data.pageStyle?.templateId;
+  const showSample = !rendered && usesOriginalTemplate(templateId);
   const interactive = !!edit;
   const inline = supportsPaperFields(data.pageStyle?.templateId) && !!editing;
   const [regions, setRegions] = useState<FieldRegion[]>([]);
+  const started = useRef(false);
   const host = useRef<HTMLDivElement>(null);
   const onEdit = useRef(edit);
   const [renderWidth, setRenderWidth] = useState(0);
@@ -37,6 +45,7 @@ export function CompiledResume({ data, draftHints = false, edit, editing }: { ed
     setStatus('Updating preview…');
     if (host.current) host.current.inert = true;
     async function update() {
+      started.current = true;
       const [blob, pdfjs, worker] = await Promise.all([compileTemplate(data, draftHints, interactive), import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]);
       if (!current) return;
       pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
@@ -68,7 +77,7 @@ export function CompiledResume({ data, draftHints = false, edit, editing }: { ed
             nextRegions = paperRegions(points, page.view[2], page.view[3], pageSettings(data.pageStyle));
           }
           const nativeWidth = page.getViewport({ scale: 1 }).width;
-          const pixelRatio = Math.max(2, window.devicePixelRatio || 1);
+          const pixelRatio = Math.min(2, window.devicePixelRatio || 1);
           const view = page.getViewport({ scale: renderWidth * pixelRatio / nativeWidth });
           const sheet = document.createElement('div');
           sheet.style.cssText = 'position:relative;margin-bottom:12px;background:white';
@@ -98,6 +107,7 @@ export function CompiledResume({ data, draftHints = false, edit, editing }: { ed
           pages.append(sheet);
         }
         if (current && host.current) {
+          setRendered(true);
           setRegions(nextRegions);
           host.current.replaceChildren(pages);
           host.current.inert = false;
@@ -105,13 +115,14 @@ export function CompiledResume({ data, draftHints = false, edit, editing }: { ed
         }
       } finally { await pdf.destroy(); }
     }
-    const timer = window.setTimeout(() => update().catch(() => { if (current) setStatus('Preview unavailable'); }), 300);
+    const timer = window.setTimeout(() => update().catch(() => { if (current) setStatus('Preview unavailable'); }), started.current ? 120 : 0);
     return () => { current = false; clearTimeout(timer); };
   }, [inline, data, draftHints, interactive, retry, renderWidth]);
   return <>
-    <small role="status">{status}</small>
+    <small role="status">{showSample ? `Template sample · ${status}` : status}</small>
     {status === 'Preview unavailable' && <button onClick={() => setRetry(retry + 1)}>Retry preview</button>}
     <div className={inline ? s.livePaper : undefined}>
+      {showSample && <img src={import.meta.env.BASE_URL + 'resume-tex/' + templateId + '.png'} width="100%" alt="Selected résumé template sample" />}
       <div ref={host} />
       {inline && editing && edit && <PaperFields data={data} regions={regions} editing={editing} openForm={edit} />}
     </div>

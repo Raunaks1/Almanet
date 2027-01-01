@@ -2,13 +2,19 @@ import { pageSettings } from './templates';
 import { jakesLatex } from './jakesLatex';
 import type { StructuredResume } from '../../types/resume';
 
+// Keep one initialized worker so edits can reuse its downloaded TeX files.
+let idleWorker: Worker | undefined;
+let idleTimer: number | undefined;
 let cached: { source: string; result: Promise<Blob> } | undefined;
 export function compileTemplate(data: StructuredResume, draftHints = false, interactive = draftHints): Promise<Blob> {
   const source = jakesLatex(data, draftHints, interactive);
   if (cached?.source === source) return cached.result;
   const root = new URL(import.meta.env.BASE_URL + 'resume-tex/', location.origin);
   const result = new Promise<Blob>((resolve, reject) => {
-    const worker = new Worker(new URL('swiftlatexpdftex.js', root));
+    const warm = idleWorker;
+    idleWorker = undefined;
+    clearTimeout(idleTimer);
+    const worker = warm ?? new Worker(new URL('swiftlatexpdftex.js', root));
     const timeout = window.setTimeout(() => fail(), 60000);
     function close() {
       clearTimeout(timeout);
@@ -18,18 +24,34 @@ export function compileTemplate(data: StructuredResume, draftHints = false, inte
       close();
       reject(new Error('The template could not render this revision. Check the text and try again.'));
     }
+    function render() {
+      worker.postMessage({ cmd: 'writefile', url: 'main.tex', src: source });
+      worker.postMessage({ cmd: 'compilelatex' });
+    }
     worker.onerror = fail;
     worker.onmessage = ({ data: message }) => {
       if (!message.cmd && message.result === 'ok') {
         worker.postMessage({ cmd: 'settexliveurl', url: root.href });
-        worker.postMessage({ cmd: 'writefile', url: 'main.tex', src: source });
-        worker.postMessage({ cmd: 'compilelatex' });
+        render();
       } else if (message.cmd === 'compile') {
         if (message.result !== 'ok' || !message.pdf) return fail();
-        close();
+        clearTimeout(timeout);
+        idleWorker?.terminate();
+        clearTimeout(idleTimer);
+        worker.onmessage = null;
+        worker.onerror = null;
+        idleWorker = worker;
+        idleTimer = window.setTimeout(() => {
+          idleWorker?.terminate();
+          idleWorker = undefined;
+        }, 60000);
         resolve(new Blob([message.pdf], { type: 'application/pdf' }));
       }
     };
+    if (warm) {
+      worker.postMessage({ cmd: 'flushcache' }); // Clear document files, preserve the TeX package cache.
+      render();
+    }
   });
   cached = { source, result };
   result.catch(() => { if (cached?.result === result) cached = undefined; });
