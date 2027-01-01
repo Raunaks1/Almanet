@@ -1,4 +1,6 @@
-import type { PaperField } from './bulkyFields';
+import type { PaperField } from './paperBindings';
+import type { ResumePageStyle } from '../../types/resume';
+import { templateDesign } from '../../lib/resume/templates';
 
 export interface FieldPoint { page: number; x: number; y: number }
 export interface FieldRegion extends PaperField {
@@ -12,7 +14,9 @@ export interface FieldRegion extends PaperField {
 
 // PDF points have their origin at bottom left. Store positions in fractions of
 // page width so zooming does not invalidate buttons or move an active caret.
-export function bulkyRegions(points: Map<string, FieldPoint>, width: number, height: number, size: number, margin: number) {
+export function paperRegions(points: Map<string, FieldPoint>, width: number, height: number, style: ResumePageStyle) {
+  const { bodySize: size, margin } = style;
+  const design = templateDesign(style);
   const regions: FieldRegion[] = [];
   for (const [name, start] of points) {
     const match = /^field-([\w-]+):(-?\d+):(\w+):start$/.exec(name);
@@ -21,7 +25,7 @@ export function bulkyRegions(points: Map<string, FieldPoint>, width: number, hei
     if (!end) continue;
     const [, key, index, field] = match;
     const block = field === 'description';
-    const em = size * (key === 'contact' && /name/i.test(field) ? 2.16 : 1);
+    const em = size * (key === 'contact' && /name/i.test(field) ? design.nameScale : 1);
     for (let page = start.page; page <= end.page; page++) {
       const wrapped = start.page !== end.page || Math.abs(start.y - end.y) > 1;
       let left = start.x - 1;
@@ -29,13 +33,16 @@ export function bulkyRegions(points: Map<string, FieldPoint>, width: number, hei
       if (block || wrapped) {
         left = margin;
         right = width - margin;
-        if (key === 'education' && !block) {
+        if (key === 'education' && !block && design.educationTable) {
           const column = ['dates', 'degree', 'institution', 'grade'].indexOf(field);
           if (column >= 0) {
             const edges = [0, .2, .5, .8, 1];
             left = margin + edges[column] * (width - 2 * margin);
             right = margin + edges[column + 1] * (width - 2 * margin);
           }
+        } else if (key === 'education' && !block) {
+          if (field === 'dates' || field === 'grade') left = width * .6;
+          else right = width * .6;
         } else if (key === 'skills') {
           left = start.x;
         } else if (!block && (key === 'projects' || key === 'experience')) {

@@ -7,12 +7,26 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { TemplatePanel } from '../src/components/resume/TemplatePanel';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { emptyStructuredResume } from '../src/types/resume';
-import { applyResumeTemplate, resumeTemplates } from '../src/lib/resume/templates';
+import { applyResumeTemplate, pageSettings, resumeTemplates } from '../src/lib/resume/templates';
 import { createdPreview } from '../src/components/resume/createdPreview';
 import { compiledRegions, interactiveLayout } from '../src/components/resume/workspaceModel';
-import { bulkyRegions } from '../src/components/resume/bulkyRegions';
-import { bindPaperField } from '../src/components/resume/bulkyFields';
+import { paperRegions } from '../src/components/resume/paperRegions';
+import { bindPaperField } from '../src/components/resume/paperBindings';
 import { jakesLatex } from '../src/lib/resume/jakesLatex';
+
+const contentTemplates = ['low', 'medium', 'bulky'];
+
+it('offers only the five guided templates even when the current draft uses a retired layout', () => {
+  const saved = applyResumeTemplate(emptyStructuredResume(), resumeTemplates.find(t => t.id === 'mnit')!);
+  for (const data of [emptyStructuredResume(), saved]) {
+    const panel = renderToStaticMarkup(createElement(TemplatePanel, { data, change: () => {}, autoContinue: true }));
+    expect(panel).toContain('5 free templates');
+    expect(panel).not.toContain('>Professional</button>');
+    const previews = Array.from(panel.matchAll(/<img [^>]*src="[^"]*resume-tex\/([^"]+)\.png"/g), match => match[1]);
+    expect(previews).toEqual(['jakes', 'iitm-compact', ...contentTemplates]);
+    if (data === saved) expect(panel).toContain('<strong>NIT Jaipur</strong>');
+  }
+});
 
 // Exercise the shipped distribution. Checking the generated TeX alone cannot detect a missing font.
 function compileOffline(source: string): Promise<Uint8Array> {
@@ -62,7 +76,7 @@ function compileOffline(source: string): Promise<Uint8Array> {
   });
 }
 
-it.each(['jakes', 'sourabh', 'iitm-compact', 'mnit', 'bulky'])('renders imported PDF symbols in %s with bundled fonts', async templateId => {
+it.each(['jakes', 'sourabh', 'iitm-compact', 'mnit', ...contentTemplates])('renders imported PDF symbols in %s with bundled fonts', async templateId => {
   const data = emptyStructuredResume();
   data.pageStyle = { width: 612, height: 792, margin: 32, bodySize: 10, family: 'serif', templateId };
   data.personalInfo.name = 'Example Applicant';
@@ -85,7 +99,7 @@ it.each(['jakes', 'sourabh', 'iitm-compact', 'mnit', 'bulky'])('renders imported
   } finally { await pdf.destroy(); }
 });
 
-it.each(['jakes', 'sourabh', 'iitm-compact', 'mnit', 'bulky'])('exports rich descriptions and their link targets in %s', async templateId => {
+it.each(['jakes', 'sourabh', 'iitm-compact', 'mnit', ...contentTemplates])('exports rich descriptions and their link targets in %s', async templateId => {
   const data = emptyStructuredResume();
   data.pageStyle = { width: 612, height: 792, margin: 32, bodySize: 10, family: 'serif', templateId };
   const rich = { plain: 'Review results', doc: { type: 'doc', content: [
@@ -353,7 +367,7 @@ it('shows the Jake gallery sample with the same headings and margins as the live
   } finally { await pdf.destroy(); }
 });
 
-it.each(['jakes', 'iitm-compact', 'bulky'])('exports a blank %s draft without prompts and paginates long entries', async templateId => {
+it.each(['jakes', 'iitm-compact', ...contentTemplates])('exports a blank %s draft without prompts and paginates long entries', async templateId => {
   const data = applyResumeTemplate(emptyStructuredResume(), resumeTemplates.find(t => t.id === templateId)!);
   const empty = await getDocument({ data: await compileOffline(jakesLatex(data)) }).promise;
   try {
@@ -404,7 +418,7 @@ it('matches the Bulky reference sheet and exposes the correct editable fields', 
     expect(content).not.toMatch(/CERTIFICATIONS|Your skills|Your name/);
     const points = new Map(Object.entries(await doc.getDestinations()).map(([name, d]) =>
       [name, { x: d[2], y: d[3], page: 1 }]));
-    const regions = bulkyRegions(points, width, height, 10, 26.25);
+    const regions = paperRegions(points, width, height, data.pageStyle!);
     expect(regions).toHaveLength(32);
     expect(regions.filter(r => r.key === 'skills')).toHaveLength(6);
     for (const region of regions) {
@@ -416,8 +430,8 @@ it('matches the Bulky reference sheet and exposes the correct editable fields', 
   } finally { await doc.destroy(); }
 }, 15000);
 
-it('preserves Bulky edits, rich descriptions, row identities, links and user order on export', async () => {
-  const data = bulkyDraft();
+it.each(contentTemplates)('preserves %s edits, rich descriptions, row identities, links and user order on export', async templateId => {
+  const data = applyResumeTemplate(emptyStructuredResume(), resumeTemplates.find(t => t.id === templateId)!);
   data.personalInfo.name = 'Asha Mehra';
   data.personalInfo.links = ['https://example.org/profile'];
   data.personalInfo.email = 'asha@example.org';
@@ -450,21 +464,23 @@ it('preserves Bulky edits, rich descriptions, row identities, links and user ord
   expect(preview).not.toContain('field-skills:0:values');
 }, 15000);
 
-it('offers the filled Bulky sample and the original page controls', async () => {
-  const gallery = renderToStaticMarkup(createElement(TemplatePanel, { data: bulkyDraft(), change: () => {}, autoContinue: true }));
-  for (const label of ['resume-tex/bulky.png', 'Fit to one page', 'Line spacing', 'Paper size', 'Section spacing']) expect(gallery).toContain(label);
-  const pdf = await getDocument({ data: new Uint8Array(readFileSync('public/resume-tex/bulky.pdf')) }).promise;
+it.each(contentTemplates)('offers a filled %s sample and the original page controls', async templateId => {
+  const data = applyResumeTemplate(emptyStructuredResume(), resumeTemplates.find(t => t.id === templateId)!);
+  const gallery = renderToStaticMarkup(createElement(TemplatePanel, { data, change: () => {}, autoContinue: true }));
+  for (const label of ['resume-tex/' + templateId + '.png', 'Fit to one page', 'Line spacing', 'Paper size', 'Section spacing']) expect(gallery).toContain(label);
+  const pdf = await getDocument({ data: new Uint8Array(readFileSync('public/resume-tex/' + templateId + '.pdf')) }).promise;
   try {
     expect(pdf.numPages).toBe(1);
     const page = await pdf.getPage(1);
     const content = (await page.getTextContent()).items.flatMap(item => 'str' in item ? [item.str] : []).join(' ');
-    expect(content).toMatch(/PROFESSIONAL SUMMARY.*WORK EXPERIENCE.*EDUCATION.*CGPA\/MARKS.*PROJECTS.*SKILLS/);
+    expect(content).toMatch(/PROFESSIONAL SUMMARY.*WORK EXPERIENCE.*EDUCATION.*CGPA.*PROJECTS.*SKILLS/);
+    expect(content.includes('CGPA/MARKS')).toBe(templateId === 'bulky');
     expect(content).not.toContain('[');
   } finally { await pdf.destroy(); }
 });
 
-it('applies Bulky page controls to the actual compiler, including the largest type setting', async () => {
-  const data = bulkyDraft();
+it.each(contentTemplates)('applies %s page controls to the compiler, including the largest type setting', async templateId => {
+  const data = applyResumeTemplate(emptyStructuredResume(), resumeTemplates.find(t => t.id === templateId)!);
   data.pageStyle = { ...data.pageStyle!, family: 'sans-serif', margin: 72, width: 612, height: 792,
     bodySize: 14, leading: 1.48, sectionSpacing: .8, accent: '#5757aa' };
   const doc = await getDocument({ data: await compileOffline(jakesLatex(data, true)) }).promise;
@@ -509,4 +525,74 @@ it('binds blank Bulky fields without changing the source or dropping adjacent da
   expect(data.projects[0]).toMatchObject({ title: 'Maps', notes: ['Role: Designer'], links: ['https://example.org/map'] });
   expect(data.skillGroups?.[5].values).toEqual(['Hindi', 'English']);
   expect(JSON.stringify(data)).not.toContain('Mention');
+});
+
+it.each([
+  { id: 'low', baselines: [282, 410, 660, 868, 1118], prompt: '' },
+  { id: 'medium', baselines: [240, 346, 555, 730, 939], prompt: 'Add ' },
+])('matches the $id reference layout and binds its fields to the correct entries', async ({ id, baselines, prompt }) => {
+  const template = resumeTemplates.find(t => t.id === id)!;
+  const data = applyResumeTemplate(emptyStructuredResume(), template);
+  const doc = await getDocument({ data: await compileOffline(jakesLatex(createdPreview(data), true)) }).promise;
+  try {
+    expect(doc.numPages).toBe(1);
+    const page = await doc.getPage(1);
+    const [,, width, height] = page.view;
+    const scale = 1610 / width;
+    const spans = (await page.getTextContent()).items.flatMap(item => 'str' in item && item.str.trim() ? [item] : []);
+    // Compare against the reference using the width of the paper, independent of screen zoom.
+    const headings = ['PROFESSIONAL SUMMARY', 'WORK EXPERIENCE', 'EDUCATION', 'PROJECTS', 'SKILLS'];
+    for (const [index, title] of headings.entries()) {
+      const heading = spans.find(span => span.str === title)!;
+      expect(Math.abs(heading.transform[4] * scale - 71)).toBeLessThan(2);
+      expect(Math.abs((height - heading.transform[5]) * scale - baselines[index]), title).toBeLessThan(5);
+    }
+    if (id === 'medium') {
+      const name = spans.find(s => s.str === '[First Name] [Last Name]')!;
+      expect(Math.abs((name.transform[4] + name.width / 2) * scale - 805)).toBeLessThan(2);
+      expect(Math.abs(name.width * scale - 616)).toBeLessThan(5);
+      expect(template.design.accent).toBe('#000000');
+      expect(spans.some(s => s.str === 'Programming Languages :')).toBe(true);
+    }
+    const content = spans.map(s => s.str).join(' ');
+    for (const phrase of ['[First Name] [Last Name]', '[City, State/Country]', '[Employment Type]',
+      '[Location Type]', '[Institution Name]', '[Mention education tenure]', '[Mention your academic score]',
+      '(Optional) Add Education details', 'Technologies / Skills Used', 'Technologies / Tools Used']) expect(content).toContain(phrase);
+    for (const category of ['Programming Languages', 'Frameworks & Libraries', 'Tools & Platforms', 'Databases', 'Soft Skills', 'Languages']) {
+      expect(content).toContain('[' + prompt + category + ']');
+    }
+    expect(content).not.toMatch(/CGPA\/MARKS|CERTIFICATIONS|Your skills|Your name/);
+    const points = new Map(Object.entries(await doc.getDestinations()).map(([name, d]) =>
+      [name, { x: d[2], y: d[3], page: 1 }]));
+    const regions = paperRegions(points, width, height, data.pageStyle!);
+    expect(regions).toHaveLength(34);
+    const skills = regions.filter(r => r.key === 'skills');
+    expect(skills).toHaveLength(6);
+    for (const r of skills) expect(Math.abs(r.left * 1610 - 480)).toBeLessThan(4);
+    for (const r of regions) {
+      expect(bindPaperField(data, r), r.id).toBeDefined();
+      expect(r.left + r.width, r.id).toBeLessThanOrEqual(1);
+      expect(r.height).toBeGreaterThan(0);
+    }
+    const location = regions.find(r => r.key === 'education' && r.field === 'location')!;
+    const edited = bindPaperField(data, location)!.update('Mumbai');
+    const scored = bindPaperField(edited, { key: 'education', index: 0, field: 'grade' })!.update('8.6');
+    const withDetails = bindPaperField(scored, { key: 'education', index: 0, field: 'description' })!.update('Dean’s list');
+    expect(withDetails.education).toMatchObject([{ location: 'Mumbai', details: 'CGPA: 8.6\nDean’s list' }]);
+    expect(data).toEqual(applyResumeTemplate(emptyStructuredResume(), template));
+  } finally { await doc.destroy(); }
+}, 15000);
+
+it.each([
+  { id: 'low', bodySize: 12, leading: 1.6, margin: 60 },
+  { id: 'medium', bodySize: 10.5, leading: 1.3, margin: 44 },
+])('displays the updated $id preset for old defaults and keeps custom page settings', ({ id, ...spacing }) => {
+  const template = resumeTemplates.find(t => t.id === id)!;
+  const draft = applyResumeTemplate(emptyStructuredResume(), template);
+  const old = { ...template.style, ...spacing, sectionSpacing: undefined };
+  expect(pageSettings(old)).toEqual(template.style);
+  expect(jakesLatex({ ...draft, pageStyle: old }, true)).toEqual(jakesLatex(draft, true));
+  const custom = { ...old, margin: 42, accent: '#aabbcc' };
+  expect(pageSettings(custom)).toEqual(custom);
+  expect(jakesLatex({ ...draft, pageStyle: custom })).toContain('margin=42.000bp');
 });

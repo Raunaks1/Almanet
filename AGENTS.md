@@ -121,3 +121,6 @@ Update this checklist as each prompt completes.
 - [x] Job card links to original openings from labeled Apply lines in job descriptions
 - [x] Job opening URL field in Post a job and Edit job with automatic Apply link formatting
 - [x] Bulky Content résumé layout, inline and side-panel editing, gallery sample and PDF export
+- [x] Low Content résumé layout, inline and side-panel editing, gallery sample and PDF export
+- [x] Medium Content résumé layout, inline and side-panel editing, gallery sample and PDF export
+- [x] Limit the résumé gallery to Jake's Resume, IIT Madras Compact, Low, Medium and Bulky while preserving saved layouts

@@ -1,3 +1,4 @@
+import { pageSettings } from './templates';
 import { jakesLatex } from './jakesLatex';
 import type { StructuredResume } from '../../types/resume';
 
@@ -37,8 +38,8 @@ export function compileTemplate(data: StructuredResume, draftHints = false, inte
 
 // The generic jsPDF estimate cannot measure the table, header or skill rows.
 // Try the actual export (no editor prompts) and keep a readable lower bound.
-export async function fitBulkyResume(data: StructuredResume, signal: AbortSignal) {
-  const style = data.pageStyle!;
+export async function fitCompiledResume(data: StructuredResume, signal: AbortSignal) {
+  const style = pageSettings(data.pageStyle!);
   const [pdfjs, worker] = await Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]);
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
   const compact = { ...style, margin: Math.min(26.25, style.margin), leading: 1.2,

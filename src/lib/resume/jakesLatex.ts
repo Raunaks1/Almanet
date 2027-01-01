@@ -1,7 +1,8 @@
 import { currentLines, educationParts } from './richDescription';
 import { bullets, entryTitle, link, literal, marker, renderParagraph, richParagraph, text } from './latexText';
 import { guidedBody } from './guidedLayout';
-import { bulkyLatex } from './bulkyLayout';
+import { supportsPaperFields } from './originals';
+import { contentLatex } from './contentLayout';
 import guidedStyle from './originals/guidedLayout.tex?raw';
 import madrasStyle from './originals/madrasLayout.tex?raw';
 import jakeStyle from './originals/jakeLayout.tex?raw';
@@ -48,7 +49,7 @@ export function jakesLatex(source: StructuredResume, draftHints = false, interac
     color && /^#[0-9a-f]{6}$/i.test(color) ? '\\definecolor{resumeink}{rgb}{' + [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255).join(',') + '}' : '',
     style?.family === 'sans-serif' ? '\\renewcommand{\\familydefault}{\\sfdefault}' : '',
   ].filter(Boolean);
-  if (style?.templateId === 'bulky') return bulkyLatex(source, data, options, draftHints, interactive);
+  if (supportsPaperFields(style?.templateId)) return contentLatex(source, data, options, draftHints, interactive);
   const start = color && /^#[0-9a-f]{6}$/i.test(color) ? '\\color{resumeink}' : '';
   const sourabh = style?.templateId === 'sourabh';
   const jaipur = style?.templateId === 'mnit';

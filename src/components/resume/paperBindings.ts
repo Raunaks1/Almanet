@@ -93,8 +93,8 @@ export function bindPaperField(data: StructuredResume, { key, index, field }: Pa
     const school = data.education[index];
     const details = school?.details ?? '';
     const { grade, gradeIndex, description } = educationParts(details);
-    if (field === 'degree' || field === 'institution') return {
-      label: field === 'degree' ? 'Degree' : 'Institution name', value: school?.[field] ?? '',
+    if (field === 'degree' || field === 'institution' || field === 'location') return {
+      label: { degree: 'Degree', institution: 'Institution name', location: 'Institution location' }[field], value: school?.[field] ?? '',
       update: value => patch({ [field]: value }),
     };
     if (field === 'grade') return {

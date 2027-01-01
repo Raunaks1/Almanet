@@ -3,5 +3,9 @@ export function usesOriginalTemplate(id?: string) {
 }
 
 export function usesGuidedLayout(id?: string) {
-  return id === 'jakes' || id === 'iitm-compact' || id === 'bulky';
+  return id === 'jakes' || id === 'iitm-compact' || supportsPaperFields(id);
+}
+
+export function supportsPaperFields(id?: string) {
+  return id === 'low' || id === 'medium' || id === 'bulky';
 }

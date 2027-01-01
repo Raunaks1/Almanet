@@ -1,0 +1,17 @@
+% Medium shares Low's open education rows, contact icons and skill columns.
+\DeclareFontShape{OT1}{almarich}{m}{sc}{<-> cmcsc10}{}
+\def\afterHeading{4.5pt}
+\renewcommand{\hintWidth}{.83}
+\renewcommand{\resumeName}[1]{%
+  {\centering\color{resumeink}\fontsize{\nameSize}{\nameLead}\selectfont
+   \rmfamily\scshape\renewcommand{\hintWidth}{.705}#1\par}%
+}
+\renewcommand{\profileLine}[1]{{\centering\vspace{.65pt}\entryDetail{#1}\par}}
+\renewcommand{\contactSep}{\hspace{5pt}}
+\renewcommand{\contacts}[1]{{\centering\renewcommand{\hintWidth}{.87}#1\par}}
+\renewcommand{\toolsLabel}[1]{\textbf{\textls[12]{#1}}}
+\renewcommand{\entryDetail}[1]{{\renewcommand{\hintWidth}{.895}\textit{#1}}}
+\renewcommand{\entryTitle}[1]{{\renewcommand{\hintWidth}{.795}\renewcommand{\hintWeight}{.2}\textbf{#1}}}
+\let\openEntryRow\entryRow
+\renewcommand{\entryRow}[2]{\openEntryRow{#1}{#2}\vspace{-.55pt}}
+\renewcommand{\skillSpacing}{\vskip-.8pt\addtolength{\baselineskip}{.7pt}}

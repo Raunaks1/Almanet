@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { PanelLeftOpen } from 'lucide-react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { StructuredResume } from '../../types/resume';
-import { bindPaperField } from './bulkyFields';
-import type { FieldRegion } from './bulkyRegions';
+import { bindPaperField } from './paperBindings';
+import type { FieldRegion } from './paperRegions';
 import { RichDescriptionEditor } from './RichDescriptionEditor';
 import { sameTarget } from './workspaceModel';
 import type { Target } from './workspaceModel';
@@ -31,7 +31,7 @@ function position(region: FieldRegion): CSSProperties {
 
 // Outside the replaceable PDF canvas subtree so rendering a new revision never
 // destroys the input, its IME session or the selection inside a rich paragraph.
-export function BulkyPaperFields({ data, regions, editing, openForm }: {
+export function PaperFields({ data, regions, editing, openForm }: {
   data: StructuredResume; regions: FieldRegion[]; editing: PaperEditing; openForm: (target: Target) => void;
 }) {
   const [selection, setSelection] = useState<Selection>();

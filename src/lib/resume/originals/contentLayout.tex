@@ -1,0 +1,39 @@
+% Shared type and section formatting for Low, Medium and Bulky Content.
+\documentclass[10pt]{article}
+\usepackage{geometry,graphicx,array,enumitem,xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage[protrusion=false,expansion=false]{microtype}
+\input{glyphtounicode}
+\pdfgentounicode=1
+\DeclareUnicodeCharacter{00B7}{\ensuremath{\cdot}}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\setlength{\topskip}{0pt}
+\raggedbottom
+\AtEndDocument{\par\nobreak\hypertarget{content-end}{}}
+\renewcommand{\rmdefault}{almarich}
+\DeclareFontShape{OT1}{cmr}{m}{n}{<-> cmr10}{}
+\DeclareFontFamily{OT1}{contentSans}{}
+\DeclareFontShape{OT1}{contentSans}{m}{n}{<-> cmss10}{}
+\DeclareFontShape{OT1}{contentSans}{m}{it}{<-> cmssi10}{}
+\DeclareFontShape{OT1}{contentSans}{bx}{n}{<-> cmssbx10}{}
+\DeclareFontShape{OT1}{contentSans}{bx}{it}{<-> cmbxti10}{}
+\renewcommand{\sfdefault}{contentSans}
+\microtypesetup{letterspace=32}
+% A larger type setting can make a prompt wider than a table cell.
+\newcommand{\fitLabel}[1]{%
+  \leavevmode\begingroup\setbox2=\hbox{#1}%
+  \ifdim\wd2>\linewidth\resizebox{\linewidth}{!}{\box2}\else\box2\fi
+  \endgroup
+}
+\newcommand{\resumeSection}[2]{%
+  \par\addvspace{\sectionGap}%
+  {\color{resumeink}\bfseries\fontsize{\headingSize}{\headingLead}\selectfont
+   \noindent\raisebox{4pt}{#1}#2\par
+   \nobreak\vskip 4.025pt\hrule height .65pt}%
+  \nobreak\vskip \afterHeading
+}
+\newcommand{\resumeItemListStart}{\begin{itemize}[nosep,leftmargin=12pt,label=$\bullet$]}
+\newcommand{\resumeItem}[1]{\item #1}
+\newcommand{\resumeItemListEnd}{\end{itemize}}

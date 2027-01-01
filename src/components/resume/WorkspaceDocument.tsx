@@ -1,8 +1,8 @@
-import { usesOriginalTemplate } from '../../lib/resume/originals';
+import { supportsPaperFields, usesOriginalTemplate } from '../../lib/resume/originals';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Minus, Pencil, Plus, Scan } from 'lucide-react';
 import type { PaperLine } from '../../lib/resume/pdfExport';
-import type { PaperEditing } from './BulkyPaperFields';
+import type { PaperEditing } from './PaperFields';
 import { CompiledResume } from './CompiledResume';
 import { ResumePreview } from './ResumePreview';
 import { ResumeOriginalPreview } from './ResumeOriginalPreview';
@@ -99,7 +99,7 @@ export function WorkspaceDocument({ createdResume, data, cards, resumeName, file
               </button>;
             })} />}
         </div>
-        <p className={s.hint}>{data.pageStyle?.templateId === 'bulky'
+        <p className={s.hint}>{supportsPaperFields(data.pageStyle?.templateId)
           ? 'Select a field to type directly. Use the panel icon or F2 to open its form.'
           : 'Select a section or entry on the page to edit it.'}</p>
       </div>}

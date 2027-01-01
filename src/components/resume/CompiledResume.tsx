@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StructuredResume } from '../../types/resume';
+import { supportsPaperFields } from '../../lib/resume/originals';
+import { pageSettings } from '../../lib/resume/templates';
 import { compileTemplate } from '../../lib/resume/templateCompiler';
 import { compiledRegions } from './workspaceModel';
 import type { CompiledMarker, Target } from './workspaceModel';
-import { BulkyPaperFields } from './BulkyPaperFields';
-import type { PaperEditing } from './BulkyPaperFields';
-import { bulkyRegions } from './bulkyRegions';
-import type { FieldPoint, FieldRegion } from './bulkyRegions';
+import { PaperFields } from './PaperFields';
+import type { PaperEditing } from './PaperFields';
+import { paperRegions } from './paperRegions';
+import type { FieldPoint, FieldRegion } from './paperRegions';
 import s from './ResumeWorkspace.module.css';
 
 export function CompiledResume({ data, draftHints = false, edit, editing }: { editing?: PaperEditing; data: StructuredResume; draftHints?: boolean; edit?: (target: Target) => void }) {
   const interactive = !!edit;
-  const bulky = data.pageStyle?.templateId === 'bulky' && !!editing;
+  const inline = supportsPaperFields(data.pageStyle?.templateId) && !!editing;
   const [regions, setRegions] = useState<FieldRegion[]>([]);
   const host = useRef<HTMLDivElement>(null);
   const onEdit = useRef(edit);
@@ -46,7 +48,7 @@ export function CompiledResume({ data, draftHints = false, edit, editing }: { ed
         const end = destinations['content-end'];
         const endPage = end && await pdf.getPageIndex(end[0]) + 1;
         for (const [name, dest] of Object.entries(destinations)) {
-          if (bulky && name.startsWith('field-')) {
+          if (inline && name.startsWith('field-')) {
             points.set(name, { page: await pdf.getPageIndex(dest[0]) + 1, x: dest[2], y: dest[3] });
             continue;
           }
@@ -62,9 +64,8 @@ export function CompiledResume({ data, draftHints = false, edit, editing }: { ed
         let nextRegions: FieldRegion[] = [];
         for (let i = 1; i <= pdf.numPages && current; i++) {
           const page = await pdf.getPage(i);
-          if (i === 1 && bulky && data.pageStyle) {
-            const { bodySize, margin } = data.pageStyle;
-            nextRegions = bulkyRegions(points, page.view[2], page.view[3], bodySize, margin);
+          if (i === 1 && inline && data.pageStyle) {
+            nextRegions = paperRegions(points, page.view[2], page.view[3], pageSettings(data.pageStyle));
           }
           const nativeWidth = page.getViewport({ scale: 1 }).width;
           const pixelRatio = Math.max(2, window.devicePixelRatio || 1);
@@ -106,13 +107,13 @@ export function CompiledResume({ data, draftHints = false, edit, editing }: { ed
     }
     const timer = window.setTimeout(() => update().catch(() => { if (current) setStatus('Preview unavailable'); }), 300);
     return () => { current = false; clearTimeout(timer); };
-  }, [bulky, data, draftHints, interactive, retry, renderWidth]);
+  }, [inline, data, draftHints, interactive, retry, renderWidth]);
   return <>
     <small role="status">{status}</small>
     {status === 'Preview unavailable' && <button onClick={() => setRetry(retry + 1)}>Retry preview</button>}
-    <div className={bulky ? s.livePaper : undefined}>
+    <div className={inline ? s.livePaper : undefined}>
       <div ref={host} />
-      {bulky && editing && edit && <BulkyPaperFields data={data} regions={regions} editing={editing} openForm={edit} />}
+      {inline && editing && edit && <PaperFields data={data} regions={regions} editing={editing} openForm={edit} />}
     </div>
   </>;
 }

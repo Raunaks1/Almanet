@@ -5,4 +5,4 @@ Sourabh Bajaj: https://github.com/sb2nov/resume
 IIT Madras Compact: https://github.com/akshayrangasai/IITMLatextResume (class startup command corrected from NeedsTexFormat to NeedsTeXFormat). This edition includes the institute name and logo.
 MNIT Jaipur by Shubham Soni, CC BY 4.0 (gallery edition). Header fields and sections bound to editor content. https://www.overleaf.com/latex/templates/mnit-jaipur-resume-template/tvpksfpqhtvj
 IIT Madras Compact contact symbols rendered from Lucide Phone, Mail and Link. See LICENSE-Lucide.txt.
-Bulky Content uses the same contact symbols and Lucide MapPin. See LICENSE-Lucide.txt.
+Low, Medium and Bulky Content use the same contact symbols and Lucide MapPin. See LICENSE-Lucide.txt.

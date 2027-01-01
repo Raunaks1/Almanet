@@ -28,6 +28,8 @@ const base: TemplateDesign = { header: 'center', heading: 'rule', nameScale: 1.8
 const letter = { width: 612, height: 792 };
 const compact = { margin: 32, bodySize: 10, leading: 1.2 };
 const serif = { family: 'serif' } as const;
+const lowContent = { ...serif, bodySize: 11.5, margin: 26.25, leading: 1.3, sectionSpacing: .65 };
+const mediumContent = { ...serif, bodySize: 11, margin: 26.25, leading: 1.2, sectionSpacing: .4 };
 const college = { ...compact, family: 'sans-serif' } as const;
 function entry(id: string, name: string, description: string, categories: TemplateCategory[], density: TemplateDensity,
   style: Partial<ResumePageStyle>, design: Partial<TemplateDesign>, source?: ResumeTemplate['source']): ResumeTemplate {
@@ -52,10 +54,24 @@ export const resumeTemplates: ResumeTemplate[] = [
   entry('classic', 'Classic', 'Centred traditional format', ['ATS-friendly', 'Professional'], 'Medium content', serif, {}),
   entry('minimal', 'Minimal', 'Clean and spacious', ['ATS-friendly', 'Professional'], 'Low content', { margin: 56, leading: 1.5 }, {}),
   entry('studio', 'Studio', 'Blue headings and left alignment', ['Professional', 'ATS-friendly'], 'Medium content', { template: 'studio' }, { header: 'left', heading: 'plain', accent: '#155b87' }),
-  entry('low', 'Low Content', 'Spacious layout for a short resume', ['ATS-friendly'], 'Low content', { ...serif, bodySize: 12, margin: 60, leading: 1.6 }, { accent: '#285d87', nameScale: 2.1 }),
-  entry('medium', 'Medium Content', 'Balanced technical layout', ['ATS-friendly'], 'Medium content', { ...serif, margin: 44, leading: 1.3 }, { uppercase: true }),
-  entry('bulky', 'Bulky Content', 'Compact technical résumé with a bordered education table and grouped skills', ['ATS-friendly', 'Technical'], 'High content', { ...compact, ...serif, margin: 26.25 }, { uppercase: true, heading: 'accent-rule', accent: '#3333b3', educationTable: true, nameScale: 2.2, headingScale: 1.2 }),
+  entry('low', 'Low Content', 'Spacious serif résumé with blue headings, academic details and grouped skills', ['ATS-friendly'], 'Low content', lowContent, { uppercase: true, heading: 'accent-rule', accent: '#3375bf', nameScale: 2.13, headingScale: 1.145 }),
+  entry('medium', 'Medium Content', 'Balanced serif résumé with a small-caps name, black rules and grouped skills', ['ATS-friendly'], 'Medium content', mediumContent, { uppercase: true, heading: 'accent-rule', accent: '#000000', nameScale: 2.14, headingScale: 1.13 }),
+  entry('bulky', 'Bulky Content', 'Compact technical résumé with a bordered education table and grouped skills', ['ATS-friendly', 'Technical'], 'High content', { ...compact, ...serif, margin: 26.25 }, { uppercase: true, heading: 'accent-rule', accent: '#3333b3', educationTable: true, nameScale: 2.16, headingScale: 1.168 }),
 ];
+
+// Older drafts stored the generic preset in full. Resolve that exact spacing
+// preset for display and export without rewriting saved drafts or custom sizes.
+export function pageSettings(style: ResumePageStyle): ResumePageStyle {
+  if (style.templateId === 'low' && style.bodySize === 12 && style.margin === 60 &&
+      style.leading === 1.6 && style.sectionSpacing === undefined) {
+    return { ...style, ...lowContent, family: style.family };
+  }
+  if (style.templateId === 'medium' && style.bodySize === 10.5 && style.margin === 44 &&
+      style.leading === 1.3 && style.sectionSpacing === undefined) {
+    return { ...style, ...mediumContent, family: style.family };
+  }
+  return style;
+}
 export function templateDesign(style?: ResumePageStyle): TemplateDesign {
   return resumeTemplates.find(item => item.id === style?.templateId)?.design ??
     (style?.template === 'studio' ? { ...base, header: 'left', heading: 'plain', accent: '#155b87' } : base);

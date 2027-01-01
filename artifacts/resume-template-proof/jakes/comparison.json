@@ -1,0 +1,40 @@
+{
+  "reference": {
+    "pages": 1,
+    "pageBox": [
+      0,
+      0,
+      612,
+      792
+    ],
+    "nonemptySpans": 89,
+    "links": 3
+  },
+  "localOriginal": {
+    "pages": 1,
+    "pageBox": [
+      0,
+      0,
+      612,
+      792
+    ],
+    "nonemptySpans": 89,
+    "links": 3
+  },
+  "completeNormalizedTextMatches": true,
+  "linkDestinationsMatch": true,
+  "maxMatchedSpanCoordinateDifferencePt": 0.010909099999935279,
+  "darkPixelIntersectionOverUnion": 0.9990555896034481,
+  "fictional": {
+    "pages": 1,
+    "pageBox": [
+      0,
+      0,
+      612,
+      792
+    ],
+    "links": 2,
+    "correctName": true,
+    "containsOriginalName": false
+  }
+}

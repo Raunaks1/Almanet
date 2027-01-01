@@ -1,0 +1,25 @@
+% Low and Medium keep contacts together, with open rows for qualifications.
+\def\afterHeading{7pt}
+\newcommand{\entryTitle}[1]{{\renewcommand{\hintWidth}{.78}\renewcommand{\hintWeight}{.2}\textbf{#1}}}
+\newcommand{\entryDetail}[1]{{\renewcommand{\hintWidth}{.91}\textit{#1}}}
+\newcommand{\toolsLabel}[1]{\textbf{\lsstyle #1}}
+\newcommand{\resumeName}[1]{%
+  {\centering\color{resumeink}\bfseries\fontsize{\nameSize}{\nameLead}\selectfont
+   \renewcommand{\hintWidth}{.725}\renewcommand{\hintWeight}{.65}#1\par}%
+}
+\newcommand{\profileLine}[1]{{\centering\vspace{.6pt}\entryDetail{#1}\par}}
+\newcommand{\contactIcon}[1]{\raisebox{-.5pt}{\includegraphics[width=.8em]{#1.png}}\nobreak\hspace{2pt}}
+\newcommand{\contactSep}{\hspace{6pt}}
+\newcommand{\contacts}[1]{{\centering\vspace{1.4pt}\renewcommand{\hintWidth}{.89}#1\par}}
+% Wrap long category labels while keeping their colon beside the values.
+\newcommand{\skillSpacing}{}
+\newcommand{\skillLabel}[1]{%
+  \leavevmode\setbox0=\hbox{#1 :}%
+  \ifdim\wd0>\dimexpr\linewidth-2pt\relax
+    \parbox[c]{\dimexpr\linewidth-9pt\relax}{\raggedright #1}\,:%
+  \else\box0\fi
+}
+\newcommand{\skillLine}[2]{%
+  \par\noindent\parbox[c]{.279\linewidth}{\raggedright\textbf{#1}\strut}%
+  \parbox[c]{.721\linewidth}{\raggedright #2\strut}\par
+}
